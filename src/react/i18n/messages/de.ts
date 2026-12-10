@@ -169,6 +169,8 @@ export default {
     errorTitle: "Diese Parquet-Datei konnte nicht geöffnet werden",
     errorTruncated:
       "Die Datei endet nicht mit einem gültigen Parquet-Footer. Sie ist wahrscheinlich abgeschnitten oder keine Parquet-Datei.",
+    errorZstdPage:
+      "Eine ZSTD-Seite konnte nicht dekodiert werden. Meist hat der Writer eine sehr große Textspalte in eine Seite (oft eine riesige Wörterbuchseite) geschrieben; ein erneutes Schreiben mit einer kleineren Row Group, etwa row_group_size=1000, behebt das.",
     errorCodec: "Diese Version kann die Komprimierung {codec} nicht dekodieren.",
     errorDetail: "Technisches Detail",
     revealFile: "Im Explorer anzeigen",

@@ -184,6 +184,8 @@ export default {
     errorTitle: "无法打开这个 parquet 文件",
     errorTruncated:
       "文件末尾没有有效的 parquet 尾部标记。它可能被截断，或者根本不是 parquet 文件。",
+    errorZstdPage:
+      "这个 ZSTD 页面超出了内置解码器的能力。常见原因是写入端把很大的文本列压成了一个页面（通常是一个超大字典页）；用更小的 row group（例如 row_group_size=1000）重写文件即可打开。",
     errorCodec: "这个构建无法解码 {codec} 压缩。",
     errorDetail: "技术细节",
     revealFile: "在资源管理器中显示",

@@ -170,6 +170,8 @@ export default {
     errorTitle: "Impossible d'ouvrir ce fichier parquet",
     errorTruncated:
       "Le fichier ne se termine pas par un pied de page parquet valide. Il est probablement tronqué, ou ce n'est pas un fichier parquet.",
+    errorZstdPage:
+      "Une page ZSTD n'a pas pu être décodée. Le plus souvent, l'écrivain a mis une très grande colonne de texte dans une seule page (souvent une énorme page de dictionnaire) ; réécrire le fichier avec un row group plus petit, par exemple row_group_size=1000, corrige le problème.",
     errorCodec: "Cette version ne peut pas décoder la compression {codec}.",
     errorDetail: "Détail technique",
     revealFile: "Afficher dans l'explorateur",

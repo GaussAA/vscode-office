@@ -22,7 +22,7 @@ import type {
 import type { ParquetSearchData, ParquetSearchProgress } from "@/common/parquetSearchTypes";
 import { emptyShareOf } from "@/common/parquetProfileTypes";
 import { ParquetSession, type PagingSnapshot } from "./parquetSession.ts";
-import { describeParquetFailure } from "./parquetError.ts";
+import { describeParquetFailure, findOversizedDictionary } from "./parquetError.ts";
 import {
   PARQUET_CHUNK_SIZE,
   openParquetFile,
@@ -545,6 +545,13 @@ function ParquetViewer({ dark }: { dark: boolean }) {
           payload.bufferBase64 || payload.buffer?.length
             ? await openParquetFile(arrayBufferFromPayload(payload))
             : await openParquetFile((await openParquetSource(payload.path ?? "")).file);
+        const oversized = findOversizedDictionary(info.metadata);
+        if (oversized) {
+          const mib = Math.round(oversized.bytes / 1024 / 1024);
+          throw new Error(
+            `invalid zstd data: column "${oversized.column}" has a ${mib} MiB dictionary page; rewrite with row_group_size=1000`,
+          );
+        }
         fileInfoRef.current = info;
         setFileInfo(info);
         // Per-file UI state uses the stable document identity, not the per-session webview

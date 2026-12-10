@@ -42,7 +42,9 @@ const ParquetErrorPane = memo(function ParquetErrorPane({
             <p className="parquet-viewer__error-text">
               {failure.kind === "codec"
                 ? $t("parquet.errorCodec", { codec: failure.codec })
-                : $t("parquet.errorTruncated")}
+                : failure.kind === "zstd-page"
+                  ? $t("parquet.errorZstdPage")
+                  : $t("parquet.errorTruncated")}
             </p>
           )}
           {failure.kind !== "other" && (

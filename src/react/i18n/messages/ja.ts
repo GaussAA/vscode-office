@@ -169,6 +169,8 @@ export default {
     errorTitle: "この parquet ファイルを開けませんでした",
     errorTruncated:
       "ファイル末尾に有効な parquet フッターがありません。切り詰められているか、parquet ファイルではありません。",
+    errorZstdPage:
+      "ZSTD ページをデコードできませんでした。書き込み側が大きなテキスト列を 1 ページ（多くの場合、巨大な辞書ページ）にまとめた可能性があります。row_group_size=1000 などの小さい row group で書き直すと開けます。",
     errorCodec: "このビルドでは {codec} 圧縮をデコードできません。",
     errorDetail: "技術的な詳細",
     revealFile: "エクスプローラーで表示",

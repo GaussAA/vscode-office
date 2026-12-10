@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.1.2] - 2026-12-10
+
+### Fixed
+
+- **A valid parquet with a gigantic ZSTD dictionary page now gets an actionable error.**
+  `preview.parquet`-style files written as one row group can dictionary-encode a large text
+  column into a single ~1.8 GB page; the pure-JS decoder cannot inflate it, and the browser
+  would exhaust memory even if it could. The viewer now detects a dictionary-encoded column
+  whose chunk is over 512 MiB **before** downloading the page and reports the column, the size
+  and the rewrite (`row_group_size=1000` / smaller data pages) instead of the misleading
+  `invalid zstd data` after a long read.
+
 ## [7.1.1] - 2026-11-27
 
 ### Fixed

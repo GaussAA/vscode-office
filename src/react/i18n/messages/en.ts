@@ -188,6 +188,8 @@ export default {
     errorTitle: "Could not open this parquet file",
     errorTruncated:
       "The file does not end with a valid parquet footer. It is probably truncated, or it is not a parquet file.",
+    errorZstdPage:
+      "A ZSTD page could not be decoded. This usually means the writer put a very large text column into one page (often a huge dictionary page); rewriting the file with a smaller row group, for example row_group_size=1000, fixes it.",
     errorCodec: "This build cannot decode {codec} compression.",
     errorDetail: "Technical detail",
     revealFile: "Reveal in Explorer",

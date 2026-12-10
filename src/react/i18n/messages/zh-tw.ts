@@ -183,6 +183,8 @@ export default {
     invalidRow: "請輸入有效行號",
     errorTitle: "無法開啟這個 parquet 檔案",
     errorTruncated: "檔案結尾沒有有效的 parquet 尾端標記。它可能被截斷，或根本不是 parquet 檔案。",
+    errorZstdPage:
+      "這個 ZSTD 頁面超出內建解碼器的能力。常見原因是寫入端把很大的文字欄壓成一個頁面（通常是超大字典頁）；用更小的 row group（例如 row_group_size=1000）重寫檔案即可開啟。",
     errorCodec: "這個建置無法解碼 {codec} 壓縮。",
     errorDetail: "技術細節",
     revealFile: "在檔案總管中顯示",

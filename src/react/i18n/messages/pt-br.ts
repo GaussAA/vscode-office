@@ -170,6 +170,8 @@ export default {
     errorTitle: "Não foi possível abrir este arquivo parquet",
     errorTruncated:
       "O arquivo não termina com um rodapé parquet válido. Provavelmente está truncado ou não é um arquivo parquet.",
+    errorZstdPage:
+      "Não foi possível decodificar uma página ZSTD. Normalmente o writer colocou uma coluna de texto muito grande em uma única página (muitas vezes uma página de dicionário enorme); reescrever o arquivo com um row group menor, por exemplo row_group_size=1000, resolve.",
     errorCodec: "Esta versão não consegue decodificar a compressão {codec}.",
     errorDetail: "Detalhe técnico",
     revealFile: "Revelar no Explorador",
