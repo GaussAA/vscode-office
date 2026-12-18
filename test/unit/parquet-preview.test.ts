@@ -82,6 +82,25 @@ test("parquet preview: tokenizer labels syntax so the cell can colour it", () =>
   );
 });
 
+test("parquet preview: a multi-megabyte string is never serialized past the cell budget", () => {
+  // Shape of a shots-dataset row: a struct whose video.bytes is megabytes of escaped zeros.
+  // The old path stringified the whole value and then ran a regex over it; V8 overflowed its
+  // stack on the long string token. Bounded serialization must stay small and tokenizable.
+  const value = { video: { bytes: "\u0000".repeat(4_000_000) }, question: "tail" };
+  const text = jsonPreviewText(value, 2048);
+  assert.ok(text);
+  assert.ok(text.length <= 2052, `bounded preview grew to ${text.length}`);
+  assert.ok(text.startsWith('{"video":{"bytes":"'));
+  assert.ok(text.includes("…"));
+  const tokens = tokenizeJson(text);
+  assert.ok(tokens.length <= 81);
+  assert.ok(tokens.some((token) => token.type === "string" && token.text.includes("…")));
+  const pretty = jsonPrettyText(value, 512);
+  assert.ok(pretty);
+  assert.ok(pretty.length <= 520, `bounded pretty preview grew to ${pretty.length}`);
+  assert.ok(pretty.includes("\n"));
+});
+
 test("parquet preview: long values are truncated with an ellipsis token", () => {
   const tokens = tokenizeJson(JSON.stringify(Array.from({ length: 200 }, (_, index) => index)));
   assert.equal(tokens.at(-1)?.type, "ellipsis");

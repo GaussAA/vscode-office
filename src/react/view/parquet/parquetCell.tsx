@@ -6,7 +6,12 @@ import { highlightRuns } from "../../common/highlight.ts";
 import { formatCellValue } from "@/common/parquetCellFormat";
 import type { ParquetColumnInfo } from "@/common/parquetReader";
 import type { ColumnCategory } from "@/common/parquetSchema";
-import { jsonPreviewText, tokenizeJson, type JsonToken } from "./parquetPreview.ts";
+import {
+  jsonPreviewText,
+  PARQUET_CELL_JSON_CHARS,
+  tokenizeJson,
+  type JsonToken,
+} from "./parquetPreview.ts";
 
 /** Icon per category. The category itself is decided once, in parquetSchema.categorizeType. */
 export const COLUMN_ICONS: Record<ColumnCategory, string> = {
@@ -85,14 +90,20 @@ export const ParquetCell = memo(
     // Only a complete http(s) value becomes a link. A description containing a URL stays a
     // description; the host validates the emitted URL again before opening anything.
     const externalUrl = isNull ? null : normalizeExternalUrl(value);
-    const jsonText = isNull || externalUrl ? null : jsonPreviewText(value);
-    const displayText = isNull
+    const jsonText = isNull || externalUrl ? null : jsonPreviewText(value, PARQUET_CELL_JSON_CHARS);
+    const rawText = isNull
       ? $t("parquet.nullLabel")
       : externalUrl
         ? typeof value === "string"
           ? value.trim()
           : externalUrl
         : (jsonText ?? formatCellValue(value, column.type));
+    // The DOM text is a summary too; a multi-megabyte string must not become a text node just
+    // because CSS gives it `text-overflow: ellipsis`. Selection still holds the full value.
+    const displayText =
+      rawText.length > PARQUET_CELL_JSON_CHARS
+        ? `${rawText.slice(0, PARQUET_CELL_JSON_CHARS)}…`
+        : rawText;
     const classes = [
       "parquet-viewer__cell",
       isNull

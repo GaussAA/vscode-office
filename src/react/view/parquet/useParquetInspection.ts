@@ -56,8 +56,12 @@ export function useParquetInspection(
       : formatCellValue(inspected.value, type)
     : "";
   // The grid already treats a JSON *string* as a container; the bar and panel must agree.
-  const jsonCompact = inspected ? jsonPreviewText(inspected.value) : null;
-  const jsonPretty = inspected ? jsonPrettyText(inspected.value) : null;
+  // Bound both serializations before they exist: a struct can hold a multi-megabyte video
+  // blob, and the panel only ever shows INSPECT_PREVIEW_LIMIT characters.
+  const jsonCompact = inspected
+    ? jsonPreviewText(inspected.value, INSPECT_PREVIEW_LIMIT + 1)
+    : null;
+  const jsonPretty = inspected ? jsonPrettyText(inspected.value, INSPECT_PREVIEW_LIMIT + 1) : null;
   const text = inspected ? (jsonCompact ?? full) : "";
 
   const body = useMemo(() => {

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.1.3] - 2026-12-18
+
+### Fixed
+
+- **Structured cells with embedded multi-megabyte strings no longer crash the viewer with
+  “Maximum call stack size exceeded”.** A shots-style parquet row put a 7–33 MB video blob in
+  `inputs.video.bytes`; the grid stringified the whole struct and then ran the JSON token
+  regex over the escaped bytes, overflowing V8's regex stack before the 320-character preview
+  cap could apply. The grid now serializes only a bounded JSON prefix (2,048 chars), caps
+  plain display text the same way, and the tokenizer scans a bounded prefix. The value panel
+  uses the same bounded JSON serializer for its 20,000-character preview, so selecting or
+  expanding such a cell works too. Covered by the multi-megabyte-string unit test and
+  verified against the real 10-row shots file.
+
 ## [7.1.2] - 2026-12-10
 
 ### Fixed
