@@ -433,4 +433,132 @@ export default [
       return "in-flow 55vh panel → 55/45 split → drag/keyboard/reset → per-file persistence → narrow Media/Text tabs → ordinary single pane";
     },
   },
+  {
+    name: "parquet-markdown",
+    async run({ page, base }) {
+      await openParquet(page, base, "?markdown=1");
+      await page.evaluate(
+        `document.querySelector('.parquet-viewer__cell[data-cell="0:1"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
+      );
+      await page.sleep(150);
+      expect(
+        await page.evaluate(`!document.querySelector('.parquet-viewer__detail')`),
+        "plain selection auto-opened the detail panel",
+      );
+      await page.evaluate(
+        `document.querySelector('.parquet-viewer__selection-value')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
+      );
+      expect(
+        await page.waitFor(`!!document.querySelector('.parquet-viewer__detail')`, 2000),
+        "markdown detail did not open",
+      );
+      expect(
+        await page.waitFor(`!!document.querySelector('.parquet-viewer__markdown-body h1')`, 4000),
+        "markdown heading was not rendered",
+      );
+      await page.sleep(200);
+
+      const rendered = json(
+        await page.evaluate(`JSON.stringify((() => {
+          const body = document.querySelector('.parquet-viewer__markdown-body');
+          const actions = [...document.querySelectorAll('.parquet-viewer__inspector-actions button')];
+          return {
+            h1: body?.querySelector('h1')?.innerText ?? null,
+            h2: body?.querySelectorAll('h2').length ?? 0,
+            bold: body?.querySelector('strong')?.innerText ?? null,
+            tableRows: body?.querySelectorAll('table tr').length ?? 0,
+            code: body?.querySelector('pre code')?.innerText ?? null,
+            link: body?.querySelector('a[href="https://example.com/docs"]')?.getAttribute('target') ?? null,
+            badLinkHref: body?.querySelector('a[href*="javascript"]')?.getAttribute('href') ?? null,
+            remoteImageLink: [...(body?.querySelectorAll('a.parquet-viewer__markdown-image-link') ?? [])].find((a) => a.innerText.includes('remote badge'))?.getAttribute('href') ?? null,
+            inlineImages: body?.querySelectorAll('img').length ?? 0,
+            scriptCount: body?.querySelectorAll('script').length ?? 0,
+            hasOnError: [...(body?.querySelectorAll('*') ?? [])].some((el) => el.hasAttribute('onerror')),
+            xss: typeof window.__mdXss,
+            text: body?.innerText ?? '',
+            button: actions[0]?.innerText ?? null,
+          };
+        })())`),
+      );
+      expect(rendered.h1 === "Demo README", `markdown h1 is ${rendered.h1}`);
+      expect(rendered.bold === "bold", `markdown bold is ${rendered.bold}`);
+      expect(rendered.tableRows === 2, `markdown table rendered ${rendered.tableRows} rows`);
+      expect(rendered.code?.includes("const answer = 42"), `fenced code is ${rendered.code}`);
+      expect(rendered.link === "_blank", `external markdown link is ${rendered.link}`);
+      expect(rendered.badLinkHref === null, `javascript link survived: ${rendered.badLinkHref}`);
+      expect(
+        rendered.remoteImageLink === "https://example.com/badge.png",
+        `remote image is not a safe link: ${rendered.remoteImageLink}`,
+      );
+      expect(rendered.inlineImages === 1, `inline data image count is ${rendered.inlineImages}`);
+      expect(
+        rendered.scriptCount === 0 && rendered.hasOnError === false && rendered.xss === "undefined",
+        `markdown XSS survived: ${JSON.stringify(rendered)}`,
+      );
+      expect(
+        !rendered.text.includes("pretty_name") && !rendered.text.includes("license: mit"),
+        "YAML frontmatter leaked into rendered Markdown",
+      );
+      expect(rendered.button === "Markdown", `formatted Markdown toggle is ${rendered.button}`);
+
+      const beforeOpens = json(
+        await page.evaluate(`JSON.stringify(window.__openExternalCalls ?? [])`),
+      );
+      await page.evaluate(
+        `document.querySelector('.parquet-viewer__markdown-body a[href="https://example.com/docs"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))`,
+      );
+      await page.sleep(100);
+      const afterOpens = json(
+        await page.evaluate(`JSON.stringify(window.__openExternalCalls ?? [])`),
+      );
+      expect(
+        afterOpens.length === beforeOpens.length + 1 &&
+          afterOpens.at(-1) === "https://example.com/docs",
+        `markdown link did not reach openExternal: ${JSON.stringify(afterOpens)}`,
+      );
+
+      // Raw shows the Markdown source (not JSON-escaped); toggle back re-renders.
+      await page.evaluate(
+        `[...document.querySelectorAll('.parquet-viewer__inspector-actions button')][0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
+      );
+      await page.sleep(200);
+      const raw = json(
+        await page.evaluate(
+          `JSON.stringify({ rendered: !!document.querySelector('.parquet-viewer__markdown-body'), body: document.querySelector('.parquet-viewer__inspector-body')?.innerText ?? '', button: document.querySelector('.parquet-viewer__inspector-actions button')?.innerText ?? '' })`,
+        ),
+      );
+      expect(
+        !raw.rendered &&
+          raw.body.includes("# Demo README") &&
+          raw.body.includes("---") &&
+          raw.body.includes("pretty_name"),
+        `Markdown Raw is not source: ${JSON.stringify(raw).slice(0, 300)}`,
+      );
+      expect(raw.button === "Raw", `raw button is ${raw.button}`);
+      await page.evaluate(
+        `[...document.querySelectorAll('.parquet-viewer__inspector-actions button')][0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
+      );
+      expect(
+        await page.waitFor(`!!document.querySelector('.parquet-viewer__markdown-body h1')`, 4000),
+        "Markdown did not re-render after Raw toggle",
+      );
+
+      // Plain prose with a URL must stay plain (no Markdown heuristic false positive).
+      await page.evaluate(
+        `document.querySelector('.parquet-viewer__cell[data-cell="0:2"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
+      );
+      await page.sleep(250);
+      const plain = json(
+        await page.evaluate(
+          `JSON.stringify({ rendered: !!document.querySelector('.parquet-viewer__markdown-body'), body: document.querySelector('.parquet-viewer__inspector-body')?.innerText ?? '', button: document.querySelector('.parquet-viewer__inspector-actions button')?.innerText ?? '' })`,
+        ),
+      );
+      expect(
+        !plain.rendered && plain.body.includes("Taken from: https://"),
+        `plain prose was misrendered as Markdown: ${JSON.stringify(plain)}`,
+      );
+      expect(plain.button === "Formatted", `plain toggle label is ${plain.button}`);
+      return "Markdown heading/bold/table/code/link rendered → frontmatter hidden → unsafe HTML/JS stripped → raw source toggle → plain URL stays text";
+    },
+  },
 ];

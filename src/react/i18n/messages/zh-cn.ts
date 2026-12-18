@@ -195,6 +195,8 @@ export default {
     inspectCollapse: "收起值面板",
     inspectFormatted: "格式化",
     inspectRaw: "原始",
+    inspectMarkdown: "Markdown",
+    markdownTruncated: "Markdown 仅渲染前 {max} 个字符；完整内容请用复制。",
     inspectMeta: "第 {row} 行 · {chars} 字符 · {bytes} 字节",
     cappedSuffix: " · 已停在 {max}",
     invalidRow: "请输入有效行号",

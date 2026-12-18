@@ -181,6 +181,9 @@ export default {
     inspectCollapse: "Wertfenster einklappen",
     inspectFormatted: "Formatiert",
     inspectRaw: "Roh",
+    inspectMarkdown: "Markdown",
+    markdownTruncated:
+      "Markdown wird nur für die ersten {max} Zeichen dargestellt; der vollständige Text lässt sich über Kopieren holen.",
     inspectMeta: "Zeile {row} · {chars} Zeichen · {bytes} Bytes",
     cappedSuffix: " · bei {max} gestoppt",
     invalidRow: "Bitte eine gültige Zeilennummer eingeben",

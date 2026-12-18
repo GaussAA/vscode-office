@@ -180,6 +180,8 @@ export default {
     inspectCollapse: "값 패널 접기",
     inspectFormatted: "정렬됨",
     inspectRaw: "원본",
+    inspectMarkdown: "Markdown",
+    markdownTruncated: "Markdown은 처음 {max}자까지 렌더링됩니다. 전체 텍스트는 복사로 가져오세요.",
     inspectMeta: "{row}행 · {chars}자 · {bytes}바이트",
     cappedSuffix: " · {max}에서 중단",
     invalidRow: "유효한 행 번호를 입력하세요",

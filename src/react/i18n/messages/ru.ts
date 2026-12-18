@@ -181,6 +181,9 @@ export default {
     inspectCollapse: "Свернуть панель значения",
     inspectFormatted: "Форматированный",
     inspectRaw: "Исходный",
+    inspectMarkdown: "Markdown",
+    markdownTruncated:
+      "Markdown отображается только для первых {max} символов; полный текст можно получить через «Копировать».",
     inspectMeta: "строка {row} · {chars} символов · {bytes} байт",
     cappedSuffix: " · остановлено на {max}",
     invalidRow: "Введите действительный номер строки",

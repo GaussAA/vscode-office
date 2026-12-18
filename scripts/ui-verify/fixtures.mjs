@@ -227,6 +227,51 @@ export function createFixtures(cacheDir) {
     });
   });
 
+  // A Markdown value + a plain prose value: the panel should render the first and leave the
+  // second as readable text. Remote images must become links (CSP has no remote img-src); raw
+  // HTML/script/onerror must be sanitized away.
+  const markdown = writeIfMissing(join(cacheDir, "markdown.parquet"), () => {
+    const readme = [
+      "---",
+      "license: mit",
+      "pretty_name: Demo frontmatter",
+      "---",
+      "",
+      "# Demo README",
+      "",
+      "A **bold** paragraph with [external](https://example.com/docs) and [bad](javascript:alert(1)).",
+      "",
+      "| Name | Value |",
+      "| --- | --- |",
+      "| rows | 42 |",
+      "",
+      "```ts",
+      "const answer = 42;",
+      "```",
+      "",
+      "- first item",
+      "- second item",
+      "",
+      "![remote badge](https://example.com/badge.png)",
+      "![inline pixel](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lz1YAAAAAElFTkSuQmCC)",
+      "",
+      "<script>window.__mdXss = true</script>",
+      '<img src="x" onerror="window.__mdXss = true">',
+    ].join("\n");
+    return parquetWriteBuffer({
+      statistics: false,
+      columnData: [
+        { name: "id", data: new Int32Array([1]), type: "INT32" },
+        { name: "text", data: [readme], type: "STRING" },
+        {
+          name: "plain",
+          data: ["Taken from: https://huggingface.co/datasets/example/plain"],
+          type: "STRING",
+        },
+      ],
+    });
+  });
+
   return {
     sample: zstdSample,
     sampleBytes: readFileSync(zstdSample).byteLength,
@@ -238,6 +283,7 @@ export function createFixtures(cacheDir) {
     preview,
     wide,
     media,
+    markdown,
     bad,
     big,
     bigRows: BIG_ROWS,

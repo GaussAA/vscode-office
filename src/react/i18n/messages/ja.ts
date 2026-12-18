@@ -181,6 +181,9 @@ export default {
     inspectCollapse: "値パネルを閉じる",
     inspectFormatted: "整形",
     inspectRaw: "生データ",
+    inspectMarkdown: "Markdown",
+    markdownTruncated:
+      "Markdown は先頭 {max} 文字のみレンダリングしています。全文はコピーで取得してください。",
     inspectMeta: "{row} 行目 · {chars} 文字 · {bytes} バイト",
     cappedSuffix: " · {max} で停止",
     invalidRow: "有効な行番号を入力してください",

@@ -24,6 +24,7 @@ import {
 } from "./useParquetInspection";
 import ParquetMediaCards from "./ParquetMediaCards.tsx";
 import type { MediaCandidate } from "./parquetMedia.ts";
+import MarkdownView from "./MarkdownView.tsx";
 
 interface ParquetDetailPanelProps {
   inspected: ParquetSelection | null;
@@ -192,7 +193,11 @@ const ParquetDetailPanel = memo(function ParquetDetailPanel({
   const shownHeight = dragHeight ?? detailHeight;
   const shownRatio = dragRatio ?? mediaRatio;
   const hasMedia = inspection.media.length > 0;
-  const textBody = (
+  const markdownActive =
+    inspection.markdown && !inspection.raw && typeof inspected.value === "string";
+  const textBody = markdownActive ? (
+    <MarkdownView source={inspected.value as string} />
+  ) : (
     <pre className="parquet-viewer__inspector-body">
       {inspection.tokens
         ? inspection.tokens.map((token, index) => (
@@ -296,7 +301,11 @@ const ParquetDetailPanel = memo(function ParquetDetailPanel({
             aria-pressed={inspection.raw}
             onClick={inspection.toggleRaw}
           >
-            {inspection.raw ? $t("parquet.inspectRaw") : $t("parquet.inspectFormatted")}
+            {inspection.raw
+              ? $t("parquet.inspectRaw")
+              : inspection.markdown
+                ? $t("parquet.inspectMarkdown")
+                : $t("parquet.inspectFormatted")}
           </button>
           <button
             type="button"

@@ -200,6 +200,9 @@ export default {
     inspectCollapse: "Collapse value panel",
     inspectFormatted: "Formatted",
     inspectRaw: "Raw",
+    inspectMarkdown: "Markdown",
+    markdownTruncated:
+      "Markdown rendered for the first {max} characters; use Copy for the full text.",
     inspectMeta: "row {row} · {chars} chars · {bytes} bytes",
     cappedSuffix: " · stopped at {max}",
     invalidRow: "Enter a valid row number",

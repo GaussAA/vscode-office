@@ -5,6 +5,7 @@ import type { ParquetColumnInfo } from "@/common/parquetReader";
 import { ANNOUNCE_DELAY_MS } from "./parquetLayout";
 import { jsonPrettyText, jsonPreviewText, tokenizeJson, type JsonToken } from "./parquetPreview";
 import { collectMedia, mediaOfValue, mediaPlaceholder, type MediaCandidate } from "./parquetMedia";
+import { looksLikeMarkdown } from "./parquetMarkdownDetect.ts";
 
 /**
  * How much of a value the expanded panel renders. A LIST column can hold thousands of elements;
@@ -27,6 +28,8 @@ export interface ParquetInspection {
   size: { chars: number; bytes: number; shown: string; truncated: boolean };
   /** Colourisable syntax tokens for the expanded body; null when it is not JSON. */
   tokens: JsonToken[] | null;
+  /** The selected string reads as Markdown; Formatted renders it, Raw shows the source. */
+  markdown: boolean;
   /** Media leaves inside the selected value, in document order (at most 20). */
   media: MediaCandidate[];
   mediaTruncated: boolean;
@@ -47,8 +50,12 @@ export function useParquetInspection(
   inspected: ParquetSelection | null,
   columns: ParquetColumnInfo[],
 ): ParquetInspection {
-  const [expandedKey, setExpandedKey] = useState<string | null>(null);
-  const [collapsedKey, setCollapsedKey] = useState<string | null>(null);
+  // `open` is the panel state independent of which row/column is selected: once open, moving
+  // to another ordinary value updates the content but keeps reading. Media selection opens it
+  // automatically when the selection changes; the user can still close any selection.
+  const [open, setOpen] = useState(false);
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+  const [lastKey, setLastKey] = useState("");
   const [raw, setRaw] = useState(false);
   const [announcement, setAnnouncement] = useState("");
 
@@ -80,7 +87,15 @@ export function useParquetInspection(
     ? jsonPreviewText(inspected.value, INSPECT_PREVIEW_LIMIT + 1)
     : null;
   const jsonPretty = inspected ? jsonPrettyText(inspected.value, INSPECT_PREVIEW_LIMIT + 1) : null;
-  const text = inspected ? (jsonCompact ?? full) : "";
+  const markdown =
+    !!inspected &&
+    typeof inspected.value === "string" &&
+    jsonPretty === null &&
+    looksLikeMarkdown(inspected.value);
+  const selectionText = inspected ? (jsonCompact ?? full) : "";
+  // The bar is a one-line summary. A README can be hundreds of kilobytes; the panel, Raw and
+  // Copy are the full-value channels, so do not put the whole string into a button.
+  const text = selectionText.length > 320 ? `${selectionText.slice(0, 320)}…` : selectionText;
 
   const body = useMemo(() => {
     if (!inspected) return "";
@@ -93,11 +108,14 @@ export function useParquetInspection(
       return raw ? (jsonCompact ?? full) : jsonPretty;
     }
     if (typeof inspected.value === "string") {
+      // Markdown's Raw form is its source, not a JSON-quoted string: the user is comparing the
+      // rendered document with its Markdown, and the source is what they can copy/edit.
+      if (markdown) return inspected.value;
       return raw ? JSON.stringify(inspected.value) : inspected.value;
     }
     if (inspected.value === null || inspected.value === undefined) return full;
     return full;
-  }, [full, inspected, jsonCompact, jsonPretty, raw]);
+  }, [full, inspected, jsonCompact, jsonPretty, markdown, raw]);
 
   const size = useMemo(() => {
     const capped = body.slice(0, INSPECT_PREVIEW_LIMIT);
@@ -120,15 +138,21 @@ export function useParquetInspection(
     });
   }, [jsonPretty, size.shown]);
 
-  /**
-   * Expansion is derived from the selection's identity, not reset by an effect: a new cell is a
-   * new key, so it starts collapsed without a second render.
-   */
   const key = inspected ? `${inspected.row}:${inspected.column}` : "";
-  // A media selection opens the reader on its own (the cards are the point of selecting it);
-  // an explicit collapse is remembered for this cell, while another selection has its own key.
-  const expanded =
-    key !== "" && (expandedKey === key || (media.length > 0 && collapsedKey !== key));
+  // React's documented "adjust state when an input changes" pattern: a new selection is
+  // classified before paint, so a media value opens immediately and a following ordinary
+  // selection still sees `open === true`.
+  if (key !== lastKey) {
+    setLastKey(key);
+    if (key === "") {
+      setOpen(false);
+      setDismissedKey(null);
+    } else if (media.length > 0) {
+      setOpen(true);
+      setDismissedKey(null);
+    }
+  }
+  const expanded = key !== "" && (open || (media.length > 0 && dismissedKey !== key));
 
   useEffect(() => {
     if (!inspected) return;
@@ -141,16 +165,16 @@ export function useParquetInspection(
   const toggleRaw = useCallback(() => setRaw((current) => !current), []);
   const toggleExpanded = useCallback(() => {
     if (expanded) {
-      setExpandedKey(null);
-      setCollapsedKey(key);
+      setOpen(false);
+      setDismissedKey(key);
     } else {
-      setExpandedKey(key);
-      setCollapsedKey(null);
+      setOpen(true);
+      setDismissedKey(null);
     }
   }, [expanded, key]);
   const collapse = useCallback(() => {
-    setExpandedKey(null);
-    setCollapsedKey(key);
+    setOpen(false);
+    setDismissedKey(key);
   }, [key]);
 
   return {
@@ -161,6 +185,7 @@ export function useParquetInspection(
     key,
     size,
     tokens,
+    markdown,
     media,
     mediaTruncated: collected.truncated,
     expanded,

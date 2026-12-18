@@ -701,6 +701,7 @@ function parquetStub(fixtures) {
         : params.get('preview') === '1' ? '/preview.parquet'
         : params.get('wide') === '1' ? '/wide.parquet'
         : params.get('media') === '1' ? '/media.parquet'
+        : params.get('markdown') === '1' ? '/markdown.parquet'
         : params.get('bad') === '1' ? '/bad.parquet'
         : '/sample.parquet';
       if (msg.type === 'parquetSearch') {
@@ -815,6 +816,7 @@ function parquetStub(fixtures) {
         : params.get('preview') === '1' ? '/preview.parquet'
         : params.get('wide') === '1' ? '/wide.parquet'
         : params.get('media') === '1' ? '/media.parquet'
+        : params.get('markdown') === '1' ? '/markdown.parquet'
         : params.get('bad') === '1' ? '/bad.parquet'
         : '/sample.parquet';
       const suffix = params.get('range') === 'off' ? '?range=off' : '';
@@ -1143,6 +1145,7 @@ export function startHarness(fixtures, port = 0) {
     ["/preview.parquet", fixtures.preview],
     ["/wide.parquet", fixtures.wide],
     ["/media.parquet", fixtures.media],
+    ["/markdown.parquet", fixtures.markdown],
     ["/bad.parquet", fixtures.bad],
     ["/big.parquet", fixtures.big],
   ]);
@@ -1299,6 +1302,7 @@ export function startHarness(fixtures, port = 0) {
       path === "/preview.parquet" ||
       path === "/wide.parquet" ||
       path === "/media.parquet" ||
+      path === "/markdown.parquet" ||
       path === "/bad.parquet"
     ) {
       const file =
@@ -1318,9 +1322,11 @@ export function startHarness(fixtures, port = 0) {
                       ? fixtures.wide
                       : path === "/media.parquet"
                         ? fixtures.media
-                        : path === "/bad.parquet"
-                          ? fixtures.bad
-                          : fixtures.big;
+                        : path === "/markdown.parquet"
+                          ? fixtures.markdown
+                          : path === "/bad.parquet"
+                            ? fixtures.bad
+                            : fixtures.big;
       // `?delay=ms` slows every response for that URL. A scenario that needs "a document is
       // still opening" (a stale reply arriving mid-load) cannot get that window from a local
       // fixture that answers in a millisecond.

@@ -182,6 +182,9 @@ export default {
     inspectCollapse: "Recolher o painel do valor",
     inspectFormatted: "Formatado",
     inspectRaw: "Bruto",
+    inspectMarkdown: "Markdown",
+    markdownTruncated:
+      "O Markdown é renderizado apenas para os primeiros {max} caracteres; use Copiar para obter o texto completo.",
     inspectMeta: "linha {row} · {chars} caracteres · {bytes} bytes",
     cappedSuffix: " · parou em {max}",
     invalidRow: "Insira um número de linha válido",

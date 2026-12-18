@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.3.0] - 2026-12-18
+
+### Added
+
+- **Markdown strings in the parquet detail panel render as documents.** `readme.parquet.text`
+  and `datasets.parquet.readme` contain Markdown, not plain prose; the viewer now recognizes
+  Markdown by content (YAML front matter, headings, fences, tables, links/images, blockquotes;
+  weaker markers need two signals) without hard-coding column names. Markdown mode renders GFM
+  headings, bold, tables, fenced code, lists, blockquotes and links; the header toggle switches
+  to **Raw** Markdown source (not JSON-escaped), and Copy still gets the full value. YAML front
+  matter is stripped from the rendered view but remains in Raw/Copy. Rendering is capped at the
+  first 100,000 characters with a visible note.
+- **Sanitized and privacy-preserving.** `marked` GFM + DOMPurify strip scripts, event handlers,
+  forms and unsafe attributes; links are limited to http(s) and open through the host; remote
+  images become clickable alt-text links because CSP has no remote image source, while inline
+  data/blob images stay lazy-loaded. No CSP relaxation. Plain prose and bare URLs stay text.
+- Also fixes the detail panel's open state: selecting another ordinary value while the panel
+  is open updates its content instead of closing it; the bottom summary still toggles, and
+  media selection auto-opens as before. Design: [ADR-0035](docs/adr/0035-parquet-markdown-preview.md).
+
 ## [7.2.0] - 2026-12-18
 
 ### Added

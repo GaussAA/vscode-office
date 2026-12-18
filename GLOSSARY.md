@@ -76,6 +76,12 @@ parquet 表格与底部选择条之间的文档流面板，用于读当前值的
 默认高 55vh、可调宽高，打开会压缩表格视口。普通值一栏全宽；含媒体值时内部左右分栏。
 _Avoid_: 右侧栏（整块面板并不在表格右侧）、浮层、弹窗；把“值”只当成文本
 
+**Markdown preview（Markdown 预览）**:
+parquet 详情面板对看起来是 Markdown 的字符串值（README、`text`/`readme` 等）给出的渲染视图：
+不靠列名，按内容强/弱信号识别；默认显示渲染后的标题/表格/代码，Raw 切回源码，前端消毒并
+不外载远程图片。普通纯文本仍按原文处理，不当作 Markdown。
+_Avoid_: Markdown 查看器（不是新 viewer/新格式）、把任意字符串都叫 Markdown
+
 **Media preview（媒体预览）**:
 parquet 值面板里的媒体卡片与按需创建的播放器/图片；卡片先显示类型、大小、路径和另存为，
 用户激活后才创建该候选的 Blob URL。它是值面板的一种内容，不是新的 viewer 或 Format。

@@ -182,6 +182,9 @@ export default {
     inspectCollapse: "Contraer el panel del valor",
     inspectFormatted: "Formateado",
     inspectRaw: "Sin formato",
+    inspectMarkdown: "Markdown",
+    markdownTruncated:
+      "El Markdown solo se representa para los primeros {max} caracteres; use Copiar para obtener el texto completo.",
     inspectMeta: "fila {row} · {chars} caracteres · {bytes} bytes",
     cappedSuffix: " · detenido en {max}",
     invalidRow: "Introduce un número de fila válido",
