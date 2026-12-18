@@ -61,6 +61,9 @@ Marketplace / Open VSX 的传播是异步确认，用 `pnpm check:registries -- 
 不再阻塞完成回复。tag 上仍保留完整 `check:full`，不信任历史 CI 结果；优化只发生在执行速度：
 `verify:ui` 在单个 job 内默认 4 个 worker 并行分片，Release 恢复与 CI 相同的 `.perf` 缓存。
 
+实测基线（v7.3.2，同一套完整闸门）：Release job 270s → **157s**；闸门 239s → **119s**（UI 160s → 55s）；
+CI 239s → **139s**（UI 126s → 47s）。本地 111 个 UI 场景 4 workers 约 **50s**（之前 2 分钟以上）。
+
 ## 发一次版的清单（现在只需 5 步）
 
 - [ ] **1. 版本号**：`package.json` 的 `version` 与将要打的 tag 一致

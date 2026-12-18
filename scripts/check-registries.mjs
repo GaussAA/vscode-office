@@ -34,8 +34,9 @@ export function parseMarketplaceVersion(payload) {
     : null;
 }
 
-async function queryOpenVsx() {
-  const response = await fetch(`${OPENVSX_URL}?cb=${Date.now()}`, {
+export async function queryOpenVsx() {
+  const url = `${OPENVSX_URL}?cb=${Date.now()}`;
+  const response = await fetch(url, {
     signal: AbortSignal.timeout(20_000),
     headers: { accept: "application/json" },
   });
@@ -85,6 +86,7 @@ function parseArgs(argv) {
   let interval = 30;
   let timeout = 900;
   for (const arg of argv) {
+    if (arg === "--") continue; // pnpm forwards the separator literally
     if (arg === "--once") once = true;
     else if (arg === "--help" || arg === "-h") {
       usage();
