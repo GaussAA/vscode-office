@@ -16,6 +16,16 @@ test("parquet preview: real lists and objects are containers", () => {
   assert.equal(jsonPreviewText([new Uint8Array([0, 1])]), '["0x0001"]');
 });
 
+test("parquet preview: a media byte array is a placeholder, not hex", () => {
+  const mp4 = Uint8Array.from([0, 0, 0, 0x20, ...Array.from("ftypisom", (c) => c.charCodeAt(0))]);
+  const text = jsonPreviewText({ video: { bytes: mp4 }, question: "?" }, 2048);
+  assert.ok(text);
+  assert.ok(text.includes('"bytes":"[video/mp4 · 12 B]"'), text);
+  assert.ok(!text.includes("0x0000"));
+  // Ordinary binary bytes remain hex.
+  assert.equal(jsonPreviewText([new Uint8Array([0, 1])]), '["0x0001"]');
+});
+
 test("parquet preview: scalars and malformed JSON stay plain text", () => {
   assert.equal(jsonPreviewText("alpha"), null);
   assert.equal(jsonPreviewText('"quoted"'), null);

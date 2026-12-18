@@ -679,6 +679,19 @@ function parquetStub(fixtures) {
         window.__openExternalCalls.push(String(msg.content));
         return;
       }
+      if (msg.type === 'parquetSaveMedia') {
+        window.__mediaSaveRequests = window.__mediaSaveRequests || [];
+        window.__mediaSaveRequests.push({
+          requestId: msg.content.requestId,
+          fileName: msg.content.fileName,
+          base64Length: String(msg.content.base64 || '').length,
+        });
+        window.postMessage({
+          type: 'parquetSaveMediaResult',
+          content: { requestId: msg.content.requestId, saved: false, cancelled: true },
+        }, '*');
+        return;
+      }
       const params = new URLSearchParams(location.search);
       const currentFile = params.get('big') === '1' ? '/big.parquet'
         : params.get('mixed') === '1' ? '/mixed.parquet'
@@ -687,6 +700,7 @@ function parquetStub(fixtures) {
         : params.get('types') === '1' ? '/types.parquet'
         : params.get('preview') === '1' ? '/preview.parquet'
         : params.get('wide') === '1' ? '/wide.parquet'
+        : params.get('media') === '1' ? '/media.parquet'
         : params.get('bad') === '1' ? '/bad.parquet'
         : '/sample.parquet';
       if (msg.type === 'parquetSearch') {
@@ -800,6 +814,7 @@ function parquetStub(fixtures) {
         : params.get('types') === '1' ? '/types.parquet'
         : params.get('preview') === '1' ? '/preview.parquet'
         : params.get('wide') === '1' ? '/wide.parquet'
+        : params.get('media') === '1' ? '/media.parquet'
         : params.get('bad') === '1' ? '/bad.parquet'
         : '/sample.parquet';
       const suffix = params.get('range') === 'off' ? '?range=off' : '';
@@ -1127,6 +1142,7 @@ export function startHarness(fixtures, port = 0) {
     ["/types.parquet", fixtures.types],
     ["/preview.parquet", fixtures.preview],
     ["/wide.parquet", fixtures.wide],
+    ["/media.parquet", fixtures.media],
     ["/bad.parquet", fixtures.bad],
     ["/big.parquet", fixtures.big],
   ]);
@@ -1282,6 +1298,7 @@ export function startHarness(fixtures, port = 0) {
       path === "/types.parquet" ||
       path === "/preview.parquet" ||
       path === "/wide.parquet" ||
+      path === "/media.parquet" ||
       path === "/bad.parquet"
     ) {
       const file =
@@ -1299,9 +1316,11 @@ export function startHarness(fixtures, port = 0) {
                     ? fixtures.preview
                     : path === "/wide.parquet"
                       ? fixtures.wide
-                      : path === "/bad.parquet"
-                        ? fixtures.bad
-                        : fixtures.big;
+                      : path === "/media.parquet"
+                        ? fixtures.media
+                        : path === "/bad.parquet"
+                          ? fixtures.bad
+                          : fixtures.big;
       // `?delay=ms` slows every response for that URL. A scenario that needs "a document is
       // still opening" (a stale reply arriving mid-load) cannot get that window from a local
       // fixture that answers in a millisecond.

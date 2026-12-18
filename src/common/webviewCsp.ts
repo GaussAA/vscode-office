@@ -11,10 +11,13 @@
  *   compressed file at all.
  * - `data:` / `blob:` on `img-src` and `connect-src`: the parquet viewer's `readRange`
  *   responses are served from blob or data URLs.
+ * - `blob:` on `media-src`: parquet media values (video/audio) are played from a Blob created
+ *   in the webview; the bytes come from the row, never from a URL. No remote or data: media.
  *
- * `'unsafe-eval'` stays blocked. `frame-src`, `media-src` and `worker-src` used to exist for the
- * HTML preview panel, the archive viewer and pdf.js; all three were removed in 6.0.0, and
- * `webview-csp.test.ts` now asserts those directives are absent so they cannot quietly return.
+ * `'unsafe-eval'` stays blocked. `frame-src` and `worker-src` used to exist for the HTML preview
+ * panel, the archive viewer and pdf.js; both were removed in 6.0.0, and `webview-csp.test.ts`
+ * asserts they are absent so they cannot quietly return. `media-src` returned only for this
+ * local blob case (ADR-0033).
  */
 export function buildWebviewCsp(cspSource: string): string {
   return [
@@ -22,6 +25,7 @@ export function buildWebviewCsp(cspSource: string): string {
     `script-src ${cspSource} 'wasm-unsafe-eval'`,
     `style-src ${cspSource} 'unsafe-inline'`,
     `img-src ${cspSource} data: blob:`,
+    `media-src blob:`,
     `font-src ${cspSource} data:`,
     `connect-src ${cspSource} data: blob:`,
   ].join("; ");

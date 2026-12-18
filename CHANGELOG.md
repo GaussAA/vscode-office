@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.2.0] - 2026-12-18
+
+### Added
+
+- **Parquet value panel previews embedded video, audio and raster images.** Media is detected by
+  magic bytes recursively (STRUCT/LIST), at most 20 candidates in document order; text fields
+  and base64/data URL/hex strings are not treated as media. The grid keeps the surrounding JSON
+  but replaces media leaves with `[video/mp4 · 3.2 MB]`-style placeholders; selecting a media
+  value auto-expands the panel, where cards show type, size and path, then lazily create a Blob
+  only when activated. Video/audio use native controls and never autoplay; images fit the panel
+  and toggle to original size on click; metadata (dimensions/duration) fills in after loading.
+  Unsupported codecs show an explicit error and every card (including placeholders) has
+  **Save as…**, which goes through the VS Code save dialog and writes the original bytes;
+  SVG/HEIC/AVIF are recognised only as unsupported cards with Save As, never rendered.
+  Only parquet values are in scope; JSON/JSONL are unchanged. CSP adds only `media-src blob:`.
+  Design and feasibility measurements: [ADR-0033](docs/adr/0033-parquet-embedded-media.md).
+- **The detail panel is now an in-flow, resizable bottom split.** Opening it shrinks the table
+  viewport instead of covering rows; the table keeps at least 160px. Ordinary values stay one
+  full-width text pane. Media values get a shared header and a left media / right Formatted-Raw
+  split (default 55/45, 30%–70%), both panes scroll independently, and media is no longer capped
+  by the old 24vh/28vh strip heights. Drag the top edge for height (default 55vh, 30vh–85vh) or
+  the vertical divider for width; arrow keys step 2% (Shift 8%), double-click resets, and both
+  ratios persist per file. Below 900px wide, media values switch to Media/Text tabs (default
+  Media, reset on a new selection). The panel still opens automatically only for media values;
+  the bottom summary toggles it, and X/Escape closes it. See
+  [ADR-0034](docs/adr/0034-parquet-detail-resizable-split.md).
+
 ## [7.1.3] - 2026-12-18
 
 ### Fixed

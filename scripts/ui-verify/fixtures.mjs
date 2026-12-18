@@ -176,6 +176,57 @@ export function createFixtures(cacheDir) {
     });
   });
 
+  // Embedded media: a real PNG (reuses the repo logo), a generated WAV and a bare MP4 header
+  // for the media card placeholder. Playback is exercised against real bytes in the smoke probe
+  // and manual shots run; this fixture keeps the card/activation/zoom/save UI cheap and repeatable.
+  const media = writeIfMissing(join(cacheDir, "media.parquet"), () => {
+    const png = new Uint8Array(readFileSync(join(repoRoot, "image", "logo.png")));
+    const rate = 8000;
+    const samples = 1600;
+    const wav = Buffer.alloc(44 + samples * 2);
+    wav.write("RIFF", 0);
+    wav.writeUInt32LE(36 + samples * 2, 4);
+    wav.write("WAVE", 8);
+    wav.write("fmt ", 12);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(rate, 24);
+    wav.writeUInt32LE(rate * 2, 28);
+    wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write("data", 36);
+    wav.writeUInt32LE(samples * 2, 40);
+    for (let index = 0; index < samples; index++) {
+      wav.writeInt16LE(
+        Math.round(12000 * Math.sin((2 * Math.PI * 440 * index) / rate)),
+        44 + index * 2,
+      );
+    }
+    const wavBytes = new Uint8Array(wav);
+    const clip = Uint8Array.from([
+      0,
+      0,
+      0,
+      0x18,
+      ...Array.from("ftypisom", (character) => character.charCodeAt(0)),
+      0,
+      0,
+      0,
+      0,
+    ]);
+    return parquetWriteBuffer({
+      statistics: false,
+      columnData: [
+        { name: "id", data: new Int32Array([1, 2]), type: "INT32" },
+        { name: "picture", data: [png, png], type: "BYTE_ARRAY" },
+        { name: "sound", data: [wavBytes, wavBytes], type: "BYTE_ARRAY" },
+        { name: "clip", data: [clip, clip], type: "BYTE_ARRAY" },
+        { name: "note", data: ["first", "second"], type: "STRING" },
+      ],
+    });
+  });
+
   return {
     sample: zstdSample,
     sampleBytes: readFileSync(zstdSample).byteLength,
@@ -186,6 +237,7 @@ export function createFixtures(cacheDir) {
     types,
     preview,
     wide,
+    media,
     bad,
     big,
     bigRows: BIG_ROWS,

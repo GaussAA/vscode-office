@@ -4,6 +4,7 @@ import { formatCellValue } from "@/common/parquetCellFormat";
 import type { ParquetColumnInfo } from "@/common/parquetReader";
 import { ANNOUNCE_DELAY_MS } from "./parquetLayout";
 import { jsonPrettyText, jsonPreviewText, tokenizeJson, type JsonToken } from "./parquetPreview";
+import { collectMedia, mediaOfValue, mediaPlaceholder, type MediaCandidate } from "./parquetMedia";
 
 /**
  * How much of a value the expanded panel renders. A LIST column can hold thousands of elements;
@@ -26,6 +27,9 @@ export interface ParquetInspection {
   size: { chars: number; bytes: number; shown: string; truncated: boolean };
   /** Colourisable syntax tokens for the expanded body; null when it is not JSON. */
   tokens: JsonToken[] | null;
+  /** Media leaves inside the selected value, in document order (at most 20). */
+  media: MediaCandidate[];
+  mediaTruncated: boolean;
   expanded: boolean;
   raw: boolean;
   announcement: string;
@@ -44,16 +48,30 @@ export function useParquetInspection(
   columns: ParquetColumnInfo[],
 ): ParquetInspection {
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  const [collapsedKey, setCollapsedKey] = useState<string | null>(null);
   const [raw, setRaw] = useState(false);
   const [announcement, setAnnouncement] = useState("");
 
   const type = inspected
     ? columns.find((column) => column.name === inspected.column)?.type
     : undefined;
+  const collected = useMemo(
+    () =>
+      inspected
+        ? collectMedia(inspected.value, [inspected.column])
+        : { candidates: [], truncated: false },
+    [inspected],
+  );
+  const media = collected.candidates;
+  const topMedia = inspected ? mediaOfValue(inspected.value) : null;
   const full = inspected
     ? inspected.value === null || inspected.value === undefined
       ? $t("parquet.nullLabel")
-      : formatCellValue(inspected.value, type)
+      : topMedia
+        ? mediaPlaceholder(topMedia.info, topMedia.bytes.byteLength)
+        : media.length > 0
+          ? (jsonPreviewText(inspected.value, Infinity) ?? formatCellValue(inspected.value, type))
+          : formatCellValue(inspected.value, type)
     : "";
   // The grid already treats a JSON *string* as a container; the bar and panel must agree.
   // Bound both serializations before they exist: a struct can hold a multi-megabyte video
@@ -107,7 +125,10 @@ export function useParquetInspection(
    * new key, so it starts collapsed without a second render.
    */
   const key = inspected ? `${inspected.row}:${inspected.column}` : "";
-  const expanded = key !== "" && expandedKey === key;
+  // A media selection opens the reader on its own (the cards are the point of selecting it);
+  // an explicit collapse is remembered for this cell, while another selection has its own key.
+  const expanded =
+    key !== "" && (expandedKey === key || (media.length > 0 && collapsedKey !== key));
 
   useEffect(() => {
     if (!inspected) return;
@@ -119,9 +140,18 @@ export function useParquetInspection(
 
   const toggleRaw = useCallback(() => setRaw((current) => !current), []);
   const toggleExpanded = useCallback(() => {
-    setExpandedKey((current) => (current === key ? null : key));
+    if (expanded) {
+      setExpandedKey(null);
+      setCollapsedKey(key);
+    } else {
+      setExpandedKey(key);
+      setCollapsedKey(null);
+    }
+  }, [expanded, key]);
+  const collapse = useCallback(() => {
+    setExpandedKey(null);
+    setCollapsedKey(key);
   }, [key]);
-  const collapse = useCallback(() => setExpandedKey(null), []);
 
   return {
     type,
@@ -131,6 +161,8 @@ export function useParquetInspection(
     key,
     size,
     tokens,
+    media,
+    mediaTruncated: collected.truncated,
     expanded,
     raw,
     announcement,

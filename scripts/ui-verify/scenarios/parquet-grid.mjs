@@ -756,12 +756,20 @@ export default [
         await page.evaluate(`JSON.stringify((() => {
                     const body = document.querySelector('.parquet-viewer__inspector-body');
                     const rect = body?.getBoundingClientRect();
+                    const detail = document.querySelector('.parquet-viewer__detail')?.getBoundingClientRect();
+                    const wrap = document.querySelector('.parquet-viewer__table-wrap')?.getBoundingClientRect();
+                    const footer = document.querySelector('.parquet-viewer__bottombar')?.getBoundingClientRect();
                     return {
                         name: document.querySelector('.parquet-viewer__inspector-name')?.innerText ?? null,
                         meta: document.querySelector('.parquet-viewer__inspector-meta')?.innerText ?? null,
                         text: body?.innerText ?? '',
                         height: rect ? Math.round(rect.height) : 0,
                         pageSize: document.querySelector('[data-page-size]')?.getAttribute('data-page-size'),
+                        detailHeight: detail ? Math.round(detail.height) : 0,
+                        detailTop: detail?.top ?? 0,
+                        detailBottom: detail?.bottom ?? 0,
+                        tableBottom: wrap?.bottom ?? 0,
+                        footerTop: footer?.top ?? 0,
                     };
                 })())`),
       );
@@ -775,9 +783,20 @@ export default [
         /\d+\s*(chars|字符)/.test(panel.meta ?? ""),
         `no size in the meta line: ${panel.meta}`,
       );
+      // The detail panel is now an in-flow split pane: opening it must shrink the table viewport
+      // (so a screenful pager legitimately re-pages), never cover rows or the bottom bar.
       expect(
-        panel.pageSize === before.pageSize,
-        `opening the panel re-paged the table (${before.pageSize} → ${panel.pageSize})`,
+        Number(panel.pageSize) < Number(before.pageSize),
+        `an in-flow detail should shrink the table viewport (${before.pageSize} → ${panel.pageSize})`,
+      );
+      expect(panel.detailHeight > 0, "the detail panel is missing its own measured box");
+      expect(
+        panel.tableBottom <= panel.detailTop + 1,
+        `the table overlaps the detail panel (${panel.tableBottom} > ${panel.detailTop})`,
+      );
+      expect(
+        panel.detailBottom <= panel.footerTop + 1,
+        `the detail panel overlaps the bottom bar (${panel.detailBottom} > ${panel.footerTop})`,
       );
 
       // Formatted ⇄ raw: the raw form is one line, so the two are visibly different.

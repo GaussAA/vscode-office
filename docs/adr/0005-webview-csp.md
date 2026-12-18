@@ -56,3 +56,9 @@ worker-src ${cspSource} blob:
 webview 只剩三个（ADR-0015），`iframe srcdoc` 的 HTML 预览面板已随 6.0.0 删除，所以
 `frame-src` 与那条例外都不再存在。`'wasm-unsafe-eval'` 仍在 `script-src`：`hyparquet-compressors`
 用 WebAssembly 解码压缩列。事实来源始终是 `src/common/webviewCsp.ts` 与 `webview-csp.test.ts`。
+
+## 2026-12 的例外回归
+
+parquet 值面板要播放行内嵌的视频/音频（ADR-0033），所以 `media-src blob:` **有意**加入；
+它只接受 webview 内由行字节创建的 Blob，不开放 `data:`、资源源或远程地址。`frame-src` 与
+`worker-src` 仍不加入。`webview-csp.test.ts` 对 `media-src` 的精确值做了断言，防止它被悄悄扩大。

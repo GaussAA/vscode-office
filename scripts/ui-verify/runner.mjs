@@ -68,6 +68,7 @@ import parquetColumnJump from "./scenarios/parquet-column-jump.mjs";
 import parquetSurfaces from "./scenarios/parquet-surfaces.mjs";
 import parquetTabOrder from "./scenarios/parquet-tab-order.mjs";
 import parquetBasics from "./scenarios/parquet-basics.mjs";
+import parquetMedia from "./scenarios/parquet-media.mjs";
 import parquetGrid from "./scenarios/parquet-grid.mjs";
 import parquetRequestGuard from "./scenarios/parquet-request-guard.mjs";
 import requestGuardSearch from "./scenarios/request-guard-search.mjs";
@@ -78,6 +79,7 @@ const scenarios = [
   ...jsonl,
   ...jsonlIndexing,
   ...parquetBasics,
+  ...parquetMedia,
   ...parquetGrid,
   ...parquetSurfaces,
   ...parquetMotion,

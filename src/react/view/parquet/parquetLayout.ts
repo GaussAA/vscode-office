@@ -37,6 +37,27 @@ export const ANNOUNCE_DELAY_MS = 600;
 /** Must agree with `.parquet-viewer__cell` in the stylesheet: 6px padding ×2 + 22px line-height. */
 export const ROW_HEIGHT = 34;
 
+/** Bottom detail panel: ratio of the available viewport height, clamped by the table minimum. */
+export const DETAIL_HEIGHT_DEFAULT = 0.55;
+export const DETAIL_HEIGHT_MIN = 0.3;
+export const DETAIL_HEIGHT_MAX = 0.85;
+/** Inside a media detail: fraction of the panel width given to the media pane. */
+export const DETAIL_MEDIA_RATIO_DEFAULT = 0.55;
+export const DETAIL_MEDIA_RATIO_MIN = 0.3;
+export const DETAIL_MEDIA_RATIO_MAX = 0.7;
+/** The table always keeps at least this much height above an open detail panel. */
+export const DETAIL_TABLE_MIN_HEIGHT = 160;
+/** Below this webview width, media details switch from side-by-side to Media/Text tabs. */
+export const DETAIL_NARROW_MAX_WIDTH = 899;
+
+export function clampDetailHeight(ratio: number): number {
+  return Math.min(DETAIL_HEIGHT_MAX, Math.max(DETAIL_HEIGHT_MIN, ratio));
+}
+
+export function clampDetailMediaRatio(ratio: number): number {
+  return Math.min(DETAIL_MEDIA_RATIO_MAX, Math.max(DETAIL_MEDIA_RATIO_MIN, ratio));
+}
+
 /** Compute page size from the body height: fit as many rows as possible, clamped to the range. */
 export function pageSizeForBodyHeight(bodyHeight: number): number {
   return Math.min(

@@ -164,6 +164,13 @@ export async function launchBrowser({ headless = true, width = 1500, height = 85
     },
     /** Park the pointer outside the grid so CSS `:hover` stops layering over a measurement. */
     moveMouse: (x, y) => page.mouse.move(x, y),
+    /** A real pointer drag (trusted events), for splitters whose capture depends on the browser. */
+    drag: async (fromX, fromY, toX, toY) => {
+      await page.mouse.move(fromX, fromY);
+      await page.mouse.down();
+      await page.mouse.move(toX, toY, { steps: 8 });
+      await page.mouse.up();
+    },
     /** Long frames (rAF gaps ≥ 50 ms) and long animation frames since the page started. */
     frames: () =>
       page.evaluate(

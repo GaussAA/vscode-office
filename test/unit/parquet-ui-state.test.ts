@@ -86,6 +86,22 @@ test("ui state: search scope and column selection round-trip", () => {
   });
 });
 
+test("ui state: detail height and media split round-trip and clamp", () => {
+  storage.clear();
+  saveParquetUi(docKey, { detailHeight: 0.72, detailMediaRatio: 0.4 });
+  assert.deepEqual(loadParquetUi(docKey), { detailHeight: 0.72, detailMediaRatio: 0.4 });
+
+  saveParquetUi(docKey, { detailHeight: 0.99, detailMediaRatio: 0.05 });
+  assert.deepEqual(loadParquetUi(docKey), { detailHeight: 0.85, detailMediaRatio: 0.3 });
+
+  // A hand-edited/old entry outside the allowed ranges is ignored, not adopted as layout.
+  const raw = stored();
+  raw.detailHeight = 0.1;
+  raw.detailMediaRatio = 0.95;
+  storage.setItem(storageKey, JSON.stringify(raw));
+  assert.deepEqual(loadParquetUi(docKey), {});
+});
+
 test("ui state: entries are per document and a missing key is a no-op", () => {
   storage.clear();
   saveParquetUi("file:///a.parquet", { row: 10 });

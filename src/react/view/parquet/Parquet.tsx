@@ -20,6 +20,8 @@ import type {
   ParquetProfilePayload,
 } from "@/common/parquetProfileTypes";
 import type { ParquetSearchData, ParquetSearchProgress } from "@/common/parquetSearchTypes";
+import type { ParquetSaveMediaResult } from "@/common/parquetMediaTypes";
+import { bytesToBase64, type MediaCandidate } from "./parquetMedia.ts";
 import { emptyShareOf } from "@/common/parquetProfileTypes";
 import { ParquetSession, type PagingSnapshot } from "./parquetSession.ts";
 import { describeParquetFailure, findOversizedDictionary } from "./parquetError.ts";
@@ -32,12 +34,16 @@ import {
 } from "@/common/parquetReader";
 import { parquetAntdTheme } from "./parquetAntdTheme.ts";
 import {
+  DETAIL_HEIGHT_DEFAULT,
+  DETAIL_MEDIA_RATIO_DEFAULT,
   INDEX_COLUMN_WIDTH,
   MIN_ROWS_PER_PAGE,
   ROW_HEIGHT,
   SIDER_DEFAULT,
   SIDER_MAX,
   SIDER_MIN,
+  clampDetailHeight,
+  clampDetailMediaRatio,
   pageSizeForBodyHeight,
 } from "./parquetLayout.ts";
 import { loadPersistedRow } from "./parquetPersistence.ts";
@@ -55,6 +61,7 @@ import ParquetPager from "./ParquetPager.tsx";
 import ParquetSchema from "./ParquetSchema.tsx";
 import ParquetColumnPanel from "./ParquetColumnPanel.tsx";
 import ParquetInspector from "./ParquetInspector.tsx";
+import ParquetDetailPanel from "./ParquetDetailPanel.tsx";
 import ParquetGuard from "./ParquetGuard.tsx";
 import ParquetErrorPane from "./ParquetErrorPane.tsx";
 import { useParquetInspection } from "./useParquetInspection.ts";
@@ -181,6 +188,9 @@ function ParquetViewer({ dark }: { dark: boolean }) {
   /** Owns the page cache, cancellation and the page<->row arithmetic. */
   const sessionRef = useRef<ParquetSession | null>(null);
   const { siderWidth, setSiderWidth, beginResize, moveResize, endResize } = useParquetSiderResize();
+  /** Detail panel height fraction (of 100vh) and media-pane share inside its left/right split. */
+  const [detailHeight, setDetailHeight] = useState(DETAIL_HEIGHT_DEFAULT);
+  const [detailMediaRatio, setDetailMediaRatio] = useState(DETAIL_MEDIA_RATIO_DEFAULT);
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
   /**
    * The one mirror of the session's page size and page count, so renders can read them. It only
@@ -230,6 +240,24 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     (value: string) => {
       setFieldFilter(value);
       if (documentKey) saveParquetUi(documentKey, { fieldFilter: value });
+    },
+    [documentKey],
+  );
+
+  const changeDetailHeight = useCallback(
+    (ratio: number) => {
+      const next = clampDetailHeight(ratio);
+      setDetailHeight(next);
+      if (documentKey) saveParquetUi(documentKey, { detailHeight: next });
+    },
+    [documentKey],
+  );
+
+  const changeDetailMediaRatio = useCallback(
+    (ratio: number) => {
+      const next = clampDetailMediaRatio(ratio);
+      setDetailMediaRatio(next);
+      if (documentKey) saveParquetUi(documentKey, { detailMediaRatio: next });
     },
     [documentKey],
   );
@@ -394,6 +422,39 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     handler.emit("parquetSearchCancel", { requestId });
   }, []);
 
+  const mediaSaveRequest = useRef(0);
+  const saveMedia = useCallback(
+    (candidate: MediaCandidate, fileName: string) => {
+      const requestId = ++mediaSaveRequest.current;
+      try {
+        handler.emit("parquetSaveMedia", {
+          requestId,
+          fileName,
+          base64: bytesToBase64(candidate.bytes),
+        });
+      } catch (cause) {
+        message.error(
+          $t("parquet.mediaSaveFailed", {
+            error: cause instanceof Error ? cause.message : String(cause),
+          }),
+        );
+      }
+    },
+    [message],
+  );
+
+  useEffect(() => {
+    handler.on("parquetSaveMediaResult", (payload: ParquetSaveMediaResult | undefined) => {
+      if (!payload || payload.requestId !== mediaSaveRequest.current) return;
+      if (payload.cancelled) return;
+      if (payload.saved) {
+        message.success($t("parquet.mediaSaved", { path: payload.path ?? "" }));
+      } else {
+        message.error($t("parquet.mediaSaveFailed", { error: payload.error ?? "Unknown error" }));
+      }
+    });
+  }, [message]);
+
   const search = useParquetSearch({
     onSearched: announceSearch,
     fileInfoRef,
@@ -500,6 +561,8 @@ function ParquetViewer({ dark }: { dark: boolean }) {
         // localStorage. Clear before the reset below so no old share/layout can be painted.
         clearParquetLocalCaches();
         setSiderWidth(SIDER_DEFAULT);
+        setDetailHeight(DETAIL_HEIGHT_DEFAULT);
+        setDetailMediaRatio(DETAIL_MEDIA_RATIO_DEFAULT);
       }
       setLoading(true);
       setError(null);
@@ -537,6 +600,8 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       setDocumentKey(undefined);
       setFieldFilter("");
       setPage(0);
+      setDetailHeight(DETAIL_HEIGHT_DEFAULT);
+      setDetailMediaRatio(DETAIL_MEDIA_RATIO_DEFAULT);
       try {
         // Files arrive either as an inline base64 payload (virtual documents) or as a
         // fetchable URI. For URIs we probe Range support so hyparquet pulls only the
@@ -560,6 +625,10 @@ function ParquetViewer({ dark }: { dark: boolean }) {
         const cacheId = payload.documentCacheId ?? payload.path;
         setDocumentKey(cacheId);
         const ui = loadParquetUi(cacheId);
+        setDetailHeight(clampDetailHeight(ui?.detailHeight ?? DETAIL_HEIGHT_DEFAULT));
+        setDetailMediaRatio(
+          clampDetailMediaRatio(ui?.detailMediaRatio ?? DETAIL_MEDIA_RATIO_DEFAULT),
+        );
         setFieldFilter(ui?.fieldFilter ?? "");
         const restoredSelection = (ui?.selectedColumns ?? []).filter(
           (position) => position < info.columns.length,
@@ -1227,70 +1296,86 @@ function ParquetViewer({ dark }: { dark: boolean }) {
               changeSelectedColumns([...selectedColumns, ...hiddenMatchedColumns])
             }
           />
-          <div className="parquet-viewer__body">
-            <ParquetSchema
-              key={documentKey ?? "pending"}
-              columns={fileInfo.columns}
-              activeColumn={activeColumn}
-              siderWidth={siderWidth}
-              profile={profile}
-              shares={shares}
-              structuredScan={structuredScan}
-              fieldFilter={fieldFilter}
-              onFieldFilterChange={changeFieldFilter}
-              selectedColumns={new Set(selectedColumns)}
-              showOnlySelected={showOnlySelected}
-              onShowOnlySelected={changeShowOnlySelected}
-              onClearSelection={() => changeSelectedColumns([])}
-              onScanStructured={scanStructured}
-              onFocusColumn={onSchemaColumnClick}
-              onInspectColumn={openProfilePanel}
-            />
-            <div
-              className="parquet-viewer__resizer"
-              role="separator"
-              aria-orientation="vertical"
-              aria-label={$t("parquet.resizeSidebar")}
-              aria-valuemin={SIDER_MIN}
-              aria-valuemax={SIDER_MAX}
-              aria-valuenow={siderWidth}
-              tabIndex={0}
-              onPointerDown={beginResize}
-              onPointerMove={moveResize}
-              onPointerUp={endResize}
-              onPointerCancel={endResize}
-              onLostPointerCapture={endResize}
-              onDoubleClick={() => setSiderWidth(SIDER_DEFAULT)}
-              onKeyDown={(event) => {
-                if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-                  event.preventDefault();
-                  const delta = event.key === "ArrowRight" ? 16 : -16;
-                  setSiderWidth((width) => width + delta);
-                } else if (event.key === "Home") {
-                  event.preventDefault();
-                  setSiderWidth(SIDER_MIN);
-                } else if (event.key === "End") {
-                  event.preventDefault();
-                  setSiderWidth(SIDER_MAX);
-                }
+          <div className="parquet-viewer__content">
+            <div className="parquet-viewer__body">
+              <ParquetSchema
+                key={documentKey ?? "pending"}
+                columns={fileInfo.columns}
+                activeColumn={activeColumn}
+                siderWidth={siderWidth}
+                profile={profile}
+                shares={shares}
+                structuredScan={structuredScan}
+                fieldFilter={fieldFilter}
+                onFieldFilterChange={changeFieldFilter}
+                selectedColumns={new Set(selectedColumns)}
+                showOnlySelected={showOnlySelected}
+                onShowOnlySelected={changeShowOnlySelected}
+                onClearSelection={() => changeSelectedColumns([])}
+                onScanStructured={scanStructured}
+                onFocusColumn={onSchemaColumnClick}
+                onInspectColumn={openProfilePanel}
+              />
+              <div
+                className="parquet-viewer__resizer"
+                role="separator"
+                aria-orientation="vertical"
+                aria-label={$t("parquet.resizeSidebar")}
+                aria-valuemin={SIDER_MIN}
+                aria-valuemax={SIDER_MAX}
+                aria-valuenow={siderWidth}
+                tabIndex={0}
+                onPointerDown={beginResize}
+                onPointerMove={moveResize}
+                onPointerUp={endResize}
+                onPointerCancel={endResize}
+                onLostPointerCapture={endResize}
+                onDoubleClick={() => setSiderWidth(SIDER_DEFAULT)}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                    event.preventDefault();
+                    const delta = event.key === "ArrowRight" ? 16 : -16;
+                    setSiderWidth((width) => width + delta);
+                  } else if (event.key === "Home") {
+                    event.preventDefault();
+                    setSiderWidth(SIDER_MIN);
+                  } else if (event.key === "End") {
+                    event.preventDefault();
+                    setSiderWidth(SIDER_MAX);
+                  }
+                }}
+              />
+              <ParquetTable
+                tableRef={tableRef}
+                tableWrapRef={tableWrapRef}
+                fileName={fileName}
+                fileInfo={fileInfo}
+                cursor={cursor}
+                pageSize={pageSize}
+                loadedStart={loadedStart}
+                tableBodyHeight={tableBodyHeight}
+                tableRows={tableRows}
+                tableColumns={tableColumns}
+                matchRows={matchRows}
+                targetRow={targetRow}
+                visibleColumnCount={visibleColumns.length}
+                columnLayout={columnLayout}
+                onKeyDown={handleTableKeyDown}
+              />
+            </div>
+            <ParquetDetailPanel
+              inspected={inspected}
+              inspection={inspection}
+              onCopy={copyValue}
+              onClose={() => {
+                inspection.collapse();
+                tableWrapRef.current?.focus();
               }}
-            />
-            <ParquetTable
-              tableRef={tableRef}
-              tableWrapRef={tableWrapRef}
-              fileName={fileName}
-              fileInfo={fileInfo}
-              cursor={cursor}
-              pageSize={pageSize}
-              loadedStart={loadedStart}
-              tableBodyHeight={tableBodyHeight}
-              tableRows={tableRows}
-              tableColumns={tableColumns}
-              matchRows={matchRows}
-              targetRow={targetRow}
-              visibleColumnCount={visibleColumns.length}
-              columnLayout={columnLayout}
-              onKeyDown={handleTableKeyDown}
+              onSaveMedia={saveMedia}
+              detailHeight={detailHeight}
+              onDetailHeightChange={changeDetailHeight}
+              mediaRatio={detailMediaRatio}
+              onMediaRatioChange={changeDetailMediaRatio}
             />
           </div>
           <footer className="parquet-viewer__bottombar">
@@ -1318,7 +1403,6 @@ function ParquetViewer({ dark }: { dark: boolean }) {
                 setInspected(null);
                 tableWrapRef.current?.focus();
               }}
-              onFocusTable={() => tableWrapRef.current?.focus()}
             />
             <ParquetPager
               fileInfo={fileInfo}

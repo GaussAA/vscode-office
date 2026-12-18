@@ -37,10 +37,12 @@ test("csp: inline styles and wasm are allowed, inline scripts and eval are not",
   assert.ok(!scriptSrc.includes(`'unsafe-eval'`), "eval must stay blocked");
 });
 
-test("csp: directives that belonged to removed viewers are gone", () => {
-  // media (audio/video in archives), frame (HTML preview / EPUB) and worker (pdf.js) were
-  // relaxation points for viewers this extension no longer ships.
-  for (const name of ["media-src", "frame-src", "worker-src"]) {
+test("csp: media is limited to local blobs; removed viewers' frames and workers stay gone", () => {
+  // media-src came back for parquet embedded video/audio (ADR-0033), but only Blob URLs made
+  // from row bytes: no remote origin, data: or the webview resource origin.
+  assert.equal(directive("media-src"), "media-src blob:");
+  // frame (HTML preview / EPUB) and worker (pdf.js) were relaxation points for removed viewers.
+  for (const name of ["frame-src", "worker-src"]) {
     assert.equal(directive(name), "", `${name} should no longer be granted`);
   }
 });

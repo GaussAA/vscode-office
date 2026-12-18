@@ -7,6 +7,8 @@
  * what counts as a JSON container and how much of a long one is rendered.
  */
 
+import { mediaPlaceholder, sniffMedia } from "./parquetMedia.ts";
+
 export type JsonTokenType =
   | "key"
   | "string"
@@ -176,11 +178,16 @@ function stringifyJsonContainer(
       return;
     }
     if (item instanceof Uint8Array) {
-      writeHex(item);
+      const media = sniffMedia(item);
+      if (media) writeString(mediaPlaceholder(media, item.byteLength));
+      else writeHex(item);
       return;
     }
     if (item instanceof ArrayBuffer) {
-      writeHex(new Uint8Array(item));
+      const bytes = new Uint8Array(item);
+      const media = sniffMedia(bytes);
+      if (media) writeString(mediaPlaceholder(media, item.byteLength));
+      else writeHex(bytes);
       return;
     }
     if (item instanceof Date) {

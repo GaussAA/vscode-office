@@ -1,5 +1,15 @@
 import { savePersistedState } from "../../common/persistedState.ts";
-import { COLUMN_MAX_WIDTH, COLUMN_MIN_WIDTH, COLUMN_WIDTH_STORAGE_KEY } from "./parquetLayout";
+import {
+  clampDetailHeight,
+  clampDetailMediaRatio,
+  COLUMN_MAX_WIDTH,
+  COLUMN_MIN_WIDTH,
+  COLUMN_WIDTH_STORAGE_KEY,
+  DETAIL_HEIGHT_MAX,
+  DETAIL_HEIGHT_MIN,
+  DETAIL_MEDIA_RATIO_MAX,
+  DETAIL_MEDIA_RATIO_MIN,
+} from "./parquetLayout";
 
 /**
  * Per-file UI state: column widths, the current row, and the schema field filter.
@@ -30,6 +40,10 @@ export interface ParquetUiState {
   selectedColumns?: number[];
   /** Whether the table shows only `selectedColumns`. */
   showOnlySelected?: boolean;
+  /** Bottom detail panel height as a fraction of the viewport (0.30–0.85). */
+  detailHeight?: number;
+  /** Media pane share inside a media detail (0.30–0.70). */
+  detailMediaRatio?: number;
 }
 
 export type ParquetUiPatch = ParquetUiState;
@@ -113,6 +127,22 @@ export function loadParquetUi(key: string | undefined): ParquetUiState | null {
     if (typeof parsed.showOnlySelected === "boolean") {
       state.showOnlySelected = parsed.showOnlySelected;
     }
+    if (
+      typeof parsed.detailHeight === "number" &&
+      Number.isFinite(parsed.detailHeight) &&
+      parsed.detailHeight >= DETAIL_HEIGHT_MIN &&
+      parsed.detailHeight <= DETAIL_HEIGHT_MAX
+    ) {
+      state.detailHeight = clampDetailHeight(parsed.detailHeight);
+    }
+    if (
+      typeof parsed.detailMediaRatio === "number" &&
+      Number.isFinite(parsed.detailMediaRatio) &&
+      parsed.detailMediaRatio >= DETAIL_MEDIA_RATIO_MIN &&
+      parsed.detailMediaRatio <= DETAIL_MEDIA_RATIO_MAX
+    ) {
+      state.detailMediaRatio = clampDetailMediaRatio(parsed.detailMediaRatio);
+    }
     return state;
   } catch {
     // A corrupt blob cannot describe a layout; remove it so the next open starts clean.
@@ -141,6 +171,12 @@ export function saveParquetUi(key: string | undefined, patch: ParquetUiPatch): v
   if (patch.searchScope !== undefined) next.searchScope = patch.searchScope;
   if (patch.selectedColumns !== undefined) next.selectedColumns = patch.selectedColumns;
   if (patch.showOnlySelected !== undefined) next.showOnlySelected = patch.showOnlySelected;
+  if (patch.detailHeight !== undefined && Number.isFinite(patch.detailHeight)) {
+    next.detailHeight = clampDetailHeight(patch.detailHeight);
+  }
+  if (patch.detailMediaRatio !== undefined && Number.isFinite(patch.detailMediaRatio)) {
+    next.detailMediaRatio = clampDetailMediaRatio(patch.detailMediaRatio);
+  }
   savePersistedState(PARQUET_UI_PREFIX, key, { v: UI_VERSION, ...next });
 }
 
