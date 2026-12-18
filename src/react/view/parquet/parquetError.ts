@@ -34,23 +34,30 @@ interface MetadataShape {
   row_groups?: Array<{ columns?: MetadataColumn[] }>;
 }
 
-/** The largest dictionary-encoded column above the guard, or null. */
+/**
+ * The largest dictionary-encoded column above the guard in the **opening** row group, or null.
+ *
+ * A multi-row-group file can legitimately contain one later group whose dictionary is larger
+ * than the guard (the 7.3.0 preview.parquet has 78 groups; group 0 is a small plain chunk while
+ * group 55 is a 769 MB dictionary that the decoder can still inflate). Rejecting the whole file
+ * for a later group turned a valid 882 MB file into "invalid zstd data" before any row loaded.
+ * The guard exists to avoid downloading/inflating the first screen's pathological page; later
+ * pages report the decoder's own zstd-page failure if one is genuinely undecodable.
+ */
 export function findOversizedDictionary(
   metadata: unknown,
 ): { column: string; bytes: number } | null {
-  const groups = (metadata as MetadataShape | null)?.row_groups ?? [];
+  const openingGroup = (metadata as MetadataShape | null)?.row_groups?.[0];
   let worst: { column: string; bytes: number } | null = null;
-  for (const group of groups) {
-    for (const entry of group.columns ?? []) {
-      const md = entry.meta_data;
-      if (!md || md.dictionary_page_offset === undefined || md.dictionary_page_offset === null) {
-        continue;
-      }
-      const bytes = Number(md.total_uncompressed_size ?? 0);
-      if (bytes <= OVERSIZED_DICTIONARY_BYTES) continue;
-      if (!worst || bytes > worst.bytes) {
-        worst = { column: md.path_in_schema?.[0] ?? "unknown", bytes };
-      }
+  for (const entry of openingGroup?.columns ?? []) {
+    const md = entry.meta_data;
+    if (!md || md.dictionary_page_offset === undefined || md.dictionary_page_offset === null) {
+      continue;
+    }
+    const bytes = Number(md.total_uncompressed_size ?? 0);
+    if (bytes <= OVERSIZED_DICTIONARY_BYTES) continue;
+    if (!worst || bytes > worst.bytes) {
+      worst = { column: md.path_in_schema?.[0] ?? "unknown", bytes };
     }
   }
   return worst;

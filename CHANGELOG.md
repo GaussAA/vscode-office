@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.3.1] - 2026-12-18
+
+### Fixed
+
+- **A multi-row-group parquet is no longer rejected because one later row group has a large
+  dictionary.** The 7.1.2 guard scanned every row group and `preview.parquet` (77,609 rows, 78
+  groups) started failing as soon as one later group dictionary reached 769 MB — even though
+  group 0 (the opening screen) is a plain 2.85 MB chunk and the file opens and renders normally.
+  The upfront guard now checks only the opening row group, where it prevents the original
+  single-row-group 1.86 GB dictionary failure; a genuinely undecodable later page still reports
+  the actionable zstd-page error instead of blocking the whole file before any row loads.
+
 ## [7.3.0] - 2026-12-18
 
 ### Added

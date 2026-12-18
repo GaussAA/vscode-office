@@ -83,6 +83,35 @@ test("dictionary guard: reports the largest oversized dictionary column", () => 
   assert.equal(OVERSIZED_DICTIONARY_BYTES, 512 * 1024 * 1024);
 });
 
+test("dictionary guard: a large dictionary only in a later row group does not block opening", () => {
+  const metadata = {
+    row_groups: [
+      {
+        columns: [
+          {
+            meta_data: {
+              path_in_schema: ["rows"],
+              total_uncompressed_size: 2_850_922n,
+            },
+          },
+        ],
+      },
+      {
+        columns: [
+          {
+            meta_data: {
+              path_in_schema: ["rows"],
+              dictionary_page_offset: 786139632n,
+              total_uncompressed_size: 769_293_434n,
+            },
+          },
+        ],
+      },
+    ],
+  };
+  assert.equal(findOversizedDictionary(metadata), null);
+});
+
 test("dictionary guard: ordinary files pass", () => {
   assert.equal(findOversizedDictionary(null), null);
   assert.equal(findOversizedDictionary({ row_groups: [] }), null);
