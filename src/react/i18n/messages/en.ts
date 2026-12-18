@@ -292,6 +292,11 @@ export default {
     showValue: "Show full value",
     hideValue: "Collapse value",
     valueChars: "{count} characters",
+    imageTab: "Image",
+    imageViewTabs: "Image and raw data URL",
+    imageZoomHint: "Click to toggle between fit and original size",
+    imageLoadFailed:
+      "Could not load this embedded image. Switch to Raw to inspect the original data URL.",
     valueTruncated: "Showing the first {shown} of {total} characters.",
     summaryOnly:
       "Showing the first {chars} characters — the full text is in the value panel below.",

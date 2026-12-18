@@ -26,6 +26,11 @@ import { repoRoot } from "./fixtures.mjs";
 
 const WEBVIEW_ROOT = join(repoRoot, "out", "webview");
 
+// 4×4 PNG (178 bytes), shared by the JSONL and JSON preview fixtures. Its base64 does not
+// contain the common search terms id/processed, so adding it does not change search-hit badges.
+const TINY_PNG =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAABHSURBVBhXBcGhDYAADEXB71EYFAaSBoUBg8KgqKlhj27UDTvD406SMA24JlILUoxYzHhsZBxItWK143WR9SD1ifWN90v2xw9KgR1xzoG88QAAAABJRU5ErkJggg==";
+
 /**
  * The policy this harness enforces must be the policy the extension ships, or the negative
  * verification is theatre: editing `src/common/webviewCsp.ts` has to change this run.
@@ -182,6 +187,15 @@ function jsonlFixtures() {
     })),
     note: "a heavy but wrap-eligible entry",
   });
+  // 4×4 PNG (178 bytes): valid inline data URL, a broken PNG data URL, and a remote URL
+  // that must stay plain text (no network/CSP relaxation).
+  const tinyPng = TINY_PNG;
+  sample.push({
+    id: 17,
+    image_url: { url: tinyPng, width: 4, height: 4 },
+    broken_image: "data:image/png;base64,AAAA",
+    remote_image: "https://example.com/picture.jpg",
+  });
 
   return sample.map((value, index) => {
     if (index === 2) {
@@ -244,6 +258,7 @@ function jsonlFixtures() {
 /** `?nested=1`: the transcript shape that exposed the lazy-array bug — depth 3 array of objects. */
 function nestedFixtures() {
   const value = {
+    inline_image: TINY_PNG,
     id: "nested",
     messages: [
       {

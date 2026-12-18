@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.4.0] - 2026-12-18
+
+### Added
+
+- **Inline raster images in JSONL and JSON preview values.** A selected string leaf holding
+  `data:image/(png|jpeg|jpg|gif|webp|bmp);base64,...` now renders as an image instead of a wall of
+  base64. Tree rows and the collapsed value bar show `[image/jpeg · 210.3 KB]`; selecting the leaf
+  auto-opens the shared value panel, where Image/Raw tabs switch between the picture (with real
+  dimensions loaded) and the original data URL. Click toggles fit vs original size; a broken image
+  shows an explicit error with Raw still available. Only the selected leaf is decoded; SVG, remote
+  URLs, parent objects and arrays stay plain text/JSON. No CSP or host protocol changes.
+  Verified on the real GR1 JSONL (111 inline JPEGs; first image 1280×800, 210.3 KB) and covered by
+  JSONL + JSON UI scenarios. Design: [ADR-0037](docs/adr/0037-jsonl-inline-image-preview.md).
+
 ## [7.3.3] - 2026-12-18
 
 ### Fixed

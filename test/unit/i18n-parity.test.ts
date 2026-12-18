@@ -49,18 +49,21 @@ const LOCALES = {
  * A partial `jsonl` block is deliberately not shipped: a handful of translated strings inside
  * an otherwise English viewer made one header mixed-language, which is worse than fallback.
  * The count is exact, not slack: a new English key must either be translated or move this
- * number up in the same commit.
+ * number up in the same commit. ADR-0037 added four JSONL image-view strings; they are
+ * translated in zh-cn/zh-tw, while the seven locales that already fall back the whole JSONL
+ * viewer (no partial jsonl block is shipped) carry four more missing keys until a native
+ * translation of that viewer is done.
  */
 const MAX_MISSING: Record<string, number> = {
   "zh-cn": 0,
   "zh-tw": 0,
-  ja: 72,
-  de: 72,
-  fr: 72,
-  es: 72,
-  "pt-br": 72,
-  ko: 72,
-  ru: 72,
+  ja: 76,
+  de: 76,
+  fr: 76,
+  es: 76,
+  "pt-br": 76,
+  ko: 76,
+  ru: 76,
 };
 
 function flatten(tree: Record<string, unknown>, prefix = ""): Map<string, unknown> {

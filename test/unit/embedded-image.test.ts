@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { embeddedImageSummary, parseEmbeddedImage } from "@/common/embeddedImage";
+import { preview } from "@/react/view/entry/entryFormat";
+import { readSelection } from "@/react/view/entry/entrySelection";
+
+const payload = "A".repeat(4_000);
+const dataUrl = (mime = "image/jpeg", body = payload) => `data:${mime};base64,${body}`;
+
+test("embedded image: supported raster data URLs are recognized without decoding", () => {
+  assert.deepEqual(parseEmbeddedImage(dataUrl("image/jpeg")), {
+    mime: "image/jpeg",
+    format: "jpeg",
+    bytes: 3_000,
+  });
+  assert.equal(parseEmbeddedImage(dataUrl("image/png"))?.format, "png");
+  assert.equal(parseEmbeddedImage(dataUrl("image/gif"))?.format, "gif");
+  assert.equal(parseEmbeddedImage(dataUrl("image/webp"))?.format, "webp");
+  assert.equal(parseEmbeddedImage(dataUrl("image/bmp"))?.format, "bmp");
+  assert.equal(parseEmbeddedImage(dataUrl("image/jpg"))?.mime, "image/jpeg");
+  assert.equal(parseEmbeddedImage(dataUrl("IMAGE/JPEG"))?.mime, "image/jpeg");
+});
+
+test("embedded image: SVG, remote URLs, other data URLs and plain text stay text", () => {
+  assert.equal(parseEmbeddedImage(dataUrl("image/svg+xml")), null);
+  assert.equal(parseEmbeddedImage(dataUrl("image/avif")), null);
+  assert.equal(parseEmbeddedImage("https://example.com/a.jpg"), null);
+  assert.equal(parseEmbeddedImage("data:image/jpeg,not-base64"), null);
+  assert.equal(parseEmbeddedImage("data:text/plain;base64,AAAA"), null);
+  assert.equal(parseEmbeddedImage("hello"), null);
+  assert.equal(parseEmbeddedImage(null), null);
+  assert.equal(parseEmbeddedImage({ url: dataUrl() }), null);
+});
+
+test("embedded image: summary and tree/bar preview use MIME + estimated size", () => {
+  assert.equal(embeddedImageSummary(dataUrl()), "[image/jpeg · 2.9 KB]");
+  assert.equal(preview(dataUrl()), "[image/jpeg · 2.9 KB]");
+  assert.equal(preview("hello"), '"hello"');
+  const entry = {
+    index: 0,
+    kind: "value" as const,
+    value: { image: dataUrl() },
+    raw: "{}",
+    text: "{}",
+    size: 1,
+    textChars: 2,
+    textTruncated: false,
+  };
+  const selected = readSelection(entry, JSON.stringify(["image"]), 0);
+  assert.equal(selected?.preview, "[image/jpeg · 2.9 KB]");
+  assert.equal(selected?.value, dataUrl());
+});

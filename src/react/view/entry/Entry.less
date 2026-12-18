@@ -347,6 +347,123 @@
   max-height: 70vh;
 }
 
+.jsonl-valuebar__views {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--jl-radius-sm);
+  background: var(--jl-control);
+}
+
+.jsonl-valuebar__view {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: calc(var(--jl-radius-sm) - 1px);
+  background: transparent;
+  color: var(--jl-muted);
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.jsonl-valuebar__view:hover {
+  background: var(--jl-control-hover);
+  color: var(--jl-fg);
+}
+
+.jsonl-valuebar__view--active {
+  background: var(--jl-control-hover);
+  color: var(--jl-fg);
+  font-weight: 600;
+}
+
+.jsonl-valuebar__view:focus-visible {
+  outline: 1px solid var(--jl-focus);
+  outline-offset: -1px;
+}
+
+.jsonl-valuebar__image-meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--jl-muted);
+  font-family: var(--jl-mono);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jsonl-valuebar__image-wrap {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  max-height: 200px;
+  padding: 4px;
+  overflow: auto;
+  border-radius: var(--jl-radius-sm);
+  background: var(--vscode-textCodeBlock-background, var(--jl-control));
+}
+
+.jsonl-valuebar__body--expanded .jsonl-valuebar__image-wrap {
+  max-height: 70vh;
+}
+
+.jsonl-valuebar__image-stage {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 0;
+  padding: 4px;
+  overflow: visible;
+  border: 0;
+  border-radius: var(--jl-radius-sm);
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.jsonl-valuebar__image-stage:focus-visible {
+  outline: 1px solid var(--jl-focus);
+  outline-offset: -1px;
+}
+
+.jsonl-valuebar__image {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 188px;
+  object-fit: contain;
+}
+
+.jsonl-valuebar__body--expanded .jsonl-valuebar__image {
+  max-height: calc(70vh - 24px);
+}
+
+.jsonl-valuebar__image--original {
+  max-width: none;
+  max-height: none;
+  margin: 0;
+}
+
+.jsonl-valuebar__image-stage:has(.jsonl-valuebar__image--original) {
+  align-items: flex-start;
+  justify-content: flex-start;
+  width: max-content;
+  min-width: 100%;
+  cursor: zoom-out;
+}
+
+.jsonl-valuebar__image-error {
+  padding: 8px 10px;
+  color: var(--jl-warn);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 /* ---------- detail header ---------- */
 
 .jsonl-detail__header {

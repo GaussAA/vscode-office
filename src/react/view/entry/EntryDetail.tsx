@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import type { DataNode } from "antd/es/tree";
 import type { JsonlEntryDetail } from "../../../common/jsonlTypes.ts";
 import { JSONL_MAX_LINE_BYTES } from "../../../common/jsonlTypes.ts";
+import { parseEmbeddedImage } from "../../../common/embeddedImage.ts";
 import { SUMMARY_CHARS } from "../../../common/recordConstants.ts";
 import {
   AUTO_EXPAND_LIMIT,
@@ -83,6 +84,7 @@ export default function EntryDetail({
   const [copied, setCopied] = useState<"value" | "path" | null>(null);
   /** The selection panel under the tree; collapsed by default so the tree keeps its height. */
   const [valueOpen, setValueOpen] = useState(false);
+  const [lastSelectionKey, setLastSelectionKey] = useState("");
 
   // The model decides its own depth budget, so render no longer has to count first and then
   // build. A search reveal needs the whole path, so it is eager.
@@ -164,6 +166,16 @@ export default function EntryDetail({
     () => readSelection(entry, activeKey, index, entryLabel),
     [entry, activeKey, index, entryLabel],
   );
+  const image =
+    selection && typeof selection.value === "string" ? parseEmbeddedImage(selection.value) : null;
+  const selectionKey = selection ? `${index}:${selection.source}:${selection.panelPath}` : "";
+  // Selecting an inline image leaf opens the value panel immediately, like parquet media.
+  // Adjust state during render (not in an effect) so the panel is already open on the first
+  // committed paint; a user who closes it on the same leaf is not forced open again.
+  if (selectionKey !== lastSelectionKey) {
+    setLastSelectionKey(selectionKey);
+    if (image) setValueOpen(true);
+  }
   const panelText = useMemo(
     () => (valueOpen && selection ? readPanel(selection) : null),
     [valueOpen, selection],
@@ -486,12 +498,15 @@ export default function EntryDetail({
       path={selection.panelPath}
       preview={selection.preview}
       typeLabel={selection.typeLabel}
-      chars={valueChars}
+      chars={image ? null : valueChars}
       open={valueOpen}
       panel={panelText}
       notice={panelNotice}
       toggleRef={toggleRef}
       onToggle={toggleValue}
+      image={image}
+      imageUrl={image && typeof selection.value === "string" ? selection.value : null}
+      viewKey={selectionKey}
     />
   ) : null;
 

@@ -1,4 +1,5 @@
 import type { JsonlEntryDetail } from "../../../common/jsonlTypes.ts";
+import { embeddedImageSummary } from "../../../common/embeddedImage.ts";
 import {
   MAX_TEXT_CHARS,
   SUMMARY_CHARS,
@@ -51,8 +52,8 @@ function firstLine(text: string): string {
 
 function readPreview(value: unknown): string {
   if (isComposite(value)) return preview(value);
-  const source = typeof value === "string" ? value : String(value);
-  return firstLine(source);
+  if (typeof value === "string") return embeddedImageSummary(value) ?? firstLine(value);
+  return firstLine(String(value));
 }
 
 /** What Copy path should put on the clipboard, independent of whether a row is selected. */
