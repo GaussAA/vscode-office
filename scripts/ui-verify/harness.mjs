@@ -8,7 +8,16 @@
  */
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -848,18 +857,30 @@ function serveParquet(req, res, file, stats, supportRange) {
     res.writeHead(404).end("missing fixture");
     return;
   }
-  const data = readFileSync(file);
   const range = req.headers.range;
   if (supportRange && range) {
     const match = /bytes=(\d+)-(\d*)/.exec(String(range));
     if (match) {
+      // Read only the requested byte interval. Reading the whole fixture per range made the
+      // harness O(file size) per page for large fixtures (an 882 MB preview file took 14+ s
+      // just to serve page 1 in 8 requests, masking the viewer's real behaviour).
+      const size = statSync(file).size;
       const start = Number(match[1]);
-      const end = match[2] ? Number(match[2]) : data.length - 1;
-      const chunk = data.subarray(start, end + 1);
+      const end = Math.min(size - 1, match[2] ? Number(match[2]) : size - 1);
+      const length = Math.max(0, end - start + 1);
+      const chunk = Buffer.allocUnsafe(length);
+      if (length > 0) {
+        const fd = openSync(file, "r");
+        try {
+          readSync(fd, chunk, 0, length, start);
+        } finally {
+          closeSync(fd);
+        }
+      }
       stats.ranged++;
       res.writeHead(206, {
         "content-type": "application/octet-stream",
-        "content-range": `bytes ${start}-${end}/${data.length}`,
+        "content-range": `bytes ${start}-${end}/${size}`,
         "accept-ranges": "bytes",
         "content-length": chunk.length,
       });
@@ -867,6 +888,7 @@ function serveParquet(req, res, file, stats, supportRange) {
       return;
     }
   }
+  const data = readFileSync(file);
   stats.full++;
   res.writeHead(200, {
     "content-type": "application/octet-stream",

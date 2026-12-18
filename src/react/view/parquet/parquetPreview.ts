@@ -43,6 +43,9 @@ export const PARQUET_CELL_JSON_CHARS = 2048;
 /** A defensive cap for callers that still hand the tokenizer an unbounded string. */
 const MAX_TOKENIZE_SCAN = 1_000_000;
 
+/** Parsing a JSON container larger than this would freeze the grid on huge text cells. */
+export const JSON_CONTAINER_PARSE_MAX_CHARS = 2_000_000;
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null) return false;
   return (
@@ -249,6 +252,9 @@ function stringifyJsonContainer(
 function parseJsonContainer(value: unknown): unknown {
   let parsed: unknown = value;
   if (typeof value === "string") {
+    // A single rows JSON string can be hundreds of megabytes. JSON.parse on it would block
+    // the grid for seconds or run out of memory; show its bounded plain-text prefix instead.
+    if (value.length > JSON_CONTAINER_PARSE_MAX_CHARS) return null;
     const text = value.trim();
     if (!text.startsWith("[") && !text.startsWith("{")) return null;
     try {

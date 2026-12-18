@@ -121,7 +121,9 @@ export function useParquetInspection(
     const capped = body.slice(0, INSPECT_PREVIEW_LIMIT);
     return {
       chars: full.length,
-      bytes: new TextEncoder().encode(full).length,
+      // Encoding a multi-hundred-megabyte cell just to render its meta line blocks the panel;
+      // for giant values report the character count as a bounded approximation instead.
+      bytes: full.length > 1_000_000 ? full.length : new TextEncoder().encode(full).length,
       shown: capped,
       truncated: body.length > capped.length,
     };

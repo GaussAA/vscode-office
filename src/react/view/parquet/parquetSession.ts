@@ -37,6 +37,11 @@ export interface ParquetSessionOptions {
   chunkSize?: number;
   /** Chunks kept in memory; the viewer prefetches the next one. */
   maxCachedChunks?: number;
+  /**
+   * Optional cost gate for speculative prefetching. Explicit showPage() reads ignore it.
+   * Heavy row groups make the next 5,000-row chunk gigabytes to decode; the caller can decline it.
+   */
+  shouldPrefetchChunk?: (start: number, end: number) => boolean;
 }
 
 /**
@@ -70,6 +75,7 @@ export class ParquetSession {
 
   private readonly source: ParquetRowsSource;
   private readonly maxCachedChunks: number;
+  private readonly shouldPrefetchChunk: ((start: number, end: number) => boolean) | undefined;
   private readonly cache = new Map<number, ParquetRow[]>();
   private readonly pending = new Map<number, Promise<ParquetRow[]>>();
 
@@ -95,6 +101,7 @@ export class ParquetSession {
     this.chunkSize = Math.max(this.pageSizeValue, options.chunkSize ?? DEFAULT_CHUNK_SIZE);
     this.rowCount = Math.max(0, source.rowCount);
     this.maxCachedChunks = Math.max(1, options.maxCachedChunks ?? DEFAULT_MAX_CACHED_CHUNKS);
+    this.shouldPrefetchChunk = options.shouldPrefetchChunk;
     this.pagingValue = this.buildPaging();
   }
 
@@ -312,7 +319,10 @@ export class ParquetSession {
   }
 
   private warmChunk(chunk: number): void {
-    if (chunk * this.chunkSize >= this.rowCount) return;
+    const start = chunk * this.chunkSize;
+    const end = Math.min(this.rowCount, start + this.chunkSize);
+    if (start >= this.rowCount) return;
+    if (this.shouldPrefetchChunk && !this.shouldPrefetchChunk(start, end)) return;
     if (this.cache.has(chunk) || this.pending.has(chunk)) return;
     void this.loadChunk(chunk).catch(() => undefined);
   }

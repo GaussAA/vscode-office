@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.3.3] - 2026-12-18
+
+### Fixed
+
+- **Heavy parquet files no longer freeze after the first page renders.** The viewer cached 5,000-row
+  chunks and immediately prefetched the next 5,000 rows in idle time. On `preview.parquet`
+  (77,609 rows / 78 row groups; `rows` uncompressed ~4.65 GB) chunk 0 already covered five row
+  groups and the prefetch of chunk 1 covering groups 5–9 (~1.5 GB uncompressed / ~325 MB
+  compressed) blocked the webview for tens of seconds. Reading is now chunked adaptively: light
+  files keep 5,000 rows, heavy files align a chunk to one row group (1,000 rows for this file),
+  and speculative prefetch is gated by a 48 MB uncompressed budget while explicit page reads are
+  never blocked. In the real VS Code webview, preview.parquet now opens in ~3.6s and selecting a
+  `rows` cell takes ~77ms.
+- **Huge JSON-string cells no longer get parsed or trimmed in full just to render a summary.**
+  Strings above 2,000,000 characters skip `JSON.parse`; URL normalization rejects oversized values
+  before `trim()`; the detail panel avoids `TextEncoder` over multi-hundred-megabyte values. The
+  UI harness Range server now reads only the requested byte interval instead of the whole fixture
+  per request, so its measurements reflect the viewer rather than fixture-serving overhead.
+  Design/measurements: [ADR-0036](docs/adr/0036-parquet-heavy-chunking-and-large-text.md).
+
 ## [7.3.2] - 2026-12-18
 
 ### Changed

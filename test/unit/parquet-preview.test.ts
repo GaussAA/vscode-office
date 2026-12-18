@@ -26,6 +26,14 @@ test("parquet preview: a media byte array is a placeholder, not hex", () => {
   assert.equal(jsonPreviewText([new Uint8Array([0, 1])]), '["0x0001"]');
 });
 
+test("parquet preview: giant JSON-string cells are not JSON.parse'd", () => {
+  const huge = `[{"a":"${"x".repeat(2_000_010)}"}]`;
+  const started = performance.now();
+  assert.equal(jsonPreviewText(huge, 2048), null);
+  assert.equal(jsonPrettyText(huge, 2048), null);
+  assert.ok(performance.now() - started < 100, "size guard should reject without parsing");
+});
+
 test("parquet preview: scalars and malformed JSON stay plain text", () => {
   assert.equal(jsonPreviewText("alpha"), null);
   assert.equal(jsonPreviewText('"quoted"'), null);

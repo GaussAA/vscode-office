@@ -26,7 +26,6 @@ import { emptyShareOf } from "@/common/parquetProfileTypes";
 import { ParquetSession, type PagingSnapshot } from "./parquetSession.ts";
 import { describeParquetFailure, findOversizedDictionary } from "./parquetError.ts";
 import {
-  PARQUET_CHUNK_SIZE,
   openParquetFile,
   readParquetRows,
   type ParquetColumnInfo,
@@ -48,6 +47,7 @@ import {
 } from "./parquetLayout.ts";
 import { loadPersistedRow } from "./parquetPersistence.ts";
 import { loadParquetUi, saveParquetUi } from "./parquetUiState.ts";
+import { chooseParquetChunkSize, createPrefetchBudget } from "./parquetChunking.ts";
 import { clearParquetLocalCaches } from "./parquetCacheStorage.ts";
 import {
   loadParquetShares,
@@ -675,10 +675,14 @@ function ParquetViewer({ dark }: { dark: boolean }) {
           // view's `pageSize` here would put it in this callback's dependencies, and the `open`
           // handler below is re-registered (and re-`init`ed, so the document reloads) whenever
           // this callback changes identity.
-          { pageSize: MIN_ROWS_PER_PAGE, chunkSize: PARQUET_CHUNK_SIZE },
+          {
+            pageSize: MIN_ROWS_PER_PAGE,
+            chunkSize: chooseParquetChunkSize(info.metadata, info.rowCount),
+            shouldPrefetchChunk: createPrefetchBudget(info.metadata),
+          },
         );
-        session.restoreToRow(ui?.row ?? loadPersistedRow(payload.path));
         sessionRef.current = session;
+        session.restoreToRow(ui?.row ?? loadPersistedRow(payload.path));
       } catch (e) {
         setError(e instanceof Error ? e.message : "Failed to load parquet file");
       } finally {

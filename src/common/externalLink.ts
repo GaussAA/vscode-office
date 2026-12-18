@@ -20,6 +20,10 @@ function hasControlCharacters(text: string): boolean {
 
 export function normalizeExternalUrl(value: unknown): string | null {
   if (typeof value !== "string") return null;
+  // Length before trim(): a parquet cell can hold a multi-hundred-megabyte string, and
+  // trim() would scan/copy the whole thing just to discover it cannot be a URL. URLs are
+  // capped at 2 KB; allow only a small amount of surrounding whitespace before rejecting.
+  if (value.length > MAX_URL_LENGTH * 4) return null;
   const text = value.trim();
   if (!text || text.length > MAX_URL_LENGTH || hasControlCharacters(text)) return null;
   // Cheap prefix check first: a 2,000-character description should not pay for URL parsing

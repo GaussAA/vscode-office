@@ -34,6 +34,8 @@ test("externalLink: rejects credentials, control characters, blanks and oversize
   assert.equal(normalizeExternalUrl("https://example.com/\nnext"), null);
   assert.equal(normalizeExternalUrl(" \t "), null);
   assert.equal(normalizeExternalUrl(`https://example.com/${"a".repeat(2_100)}`), null);
+  // A huge parquet cell must be rejected by length before trim() scans/copies it.
+  assert.equal(normalizeExternalUrl(` ${"x".repeat(5_000_000)}`), null);
   assert.equal(normalizeExternalUrl(null), null);
   assert.equal(normalizeExternalUrl(42), null);
 });
