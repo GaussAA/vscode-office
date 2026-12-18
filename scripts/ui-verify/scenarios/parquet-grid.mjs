@@ -751,6 +751,14 @@ export default [
         4000,
       );
       expect(opened, "the value panel never opened");
+      // The panel is an in-flow sibling, so ResizeObserver -> session.fitPageSize updates the
+      // pager on the following frame. Wait for that settled state instead of racing the first
+      // paint (CI caught pageSize still at the old 21 while the panel DOM was already present).
+      const repaged = await page.waitFor(
+        `Number(document.querySelector('[data-page-size]')?.getAttribute('data-page-size') ?? 0) < ${Number(before.pageSize)}`,
+        4000,
+      );
+      expect(repaged, "the in-flow detail panel never re-paged the table");
 
       const panel = json(
         await page.evaluate(`JSON.stringify((() => {

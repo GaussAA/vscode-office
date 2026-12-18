@@ -173,6 +173,13 @@ export default [
         await page.waitFor(`!!document.querySelector('.parquet-viewer__detail')`, 4000),
         "media selection did not auto-open the detail panel",
       );
+      expect(
+        await page.waitFor(
+          `Number(document.querySelector('[data-page-size]')?.getAttribute('data-page-size') ?? 0) < ${Number(pageSizeClosed)}`,
+          4000,
+        ),
+        "opening the in-flow panel never re-paged the table",
+      );
       await page.sleep(200);
       state = await measure();
       expect(
