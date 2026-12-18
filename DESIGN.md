@@ -488,6 +488,12 @@ Tab 的顺序是：命令栏 → 侧栏（过滤框、字段、侧栏拖拽把�
 - **Error:** 左对齐的条，8px 圆角、Danger Coral 10% 底色、13px/1.5 文字、16px 图标；按钮贴右（`margin-left: auto`）。
 - **Overlay（加载中）:** 78% 底色 + `blur(2px)`，28px 图标 + 一句状态；不接受点击，也不显示进度百分比。
 
+### Release verification
+
+- A tag runs the full gate (`check:full`); the gate stays complete and fail-closed. Only execution is optimized: `verify:ui` shards scenarios across at most 4 browser/harness workers inside one job (no automatic retries), and Release restores the same `.perf` fixture cache as CI.
+- Local release preflight is the commit hook's `pnpm check` plus `pnpm check:release` (and optional `pnpm build && pnpm package` only when a local acceptance VSIX is needed); the full gate is deliberately not repeated locally.
+- **Publishing is complete when GitHub Release is created.** Marketplace / Open VSX propagation (historically ~3–6 and ~7–10 minutes) is confirmed asynchronously with `pnpm check:registries -- <version>`, never by blocking the “released” reply. A transient 404 during propagation is not a failed release.
+
 ## Do's and Don'ts
 
 ### Do:

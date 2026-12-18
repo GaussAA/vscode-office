@@ -29,15 +29,31 @@ asserted (`0` new range reads when paging forward).
 
 ```bash
 pnpm build            # required: the harness serves out/webview
-pnpm verify:ui                  # assert only
+pnpm verify:ui                  # assert only; 4 workers by default (1–4)
+pnpm verify:ui --workers=2      # limit parallel browser/harness processes
 pnpm verify:ui --docs           # also refresh docs/screenshots
 pnpm verify:ui --filter=parquet # only matching scenarios (pnpm forwards args directly)
-pnpm verify:ui --headed         # watch it run
+pnpm verify:ui --headed         # watch it run (one worker by default)
 ```
 
 Chrome or Edge is auto-detected; set `CHROME_PATH` to override. Node >= 22 is required
 (global `WebSocket`). No network access is needed: the 4 KB ZSTD sample is committed and
 the other fixtures are generated locally.
+
+### Parallel workers
+
+`verify:ui` defaults to `min(4, availableParallelism())`; override with `--workers=N`
+(1–4) or `UI_VERIFY_WORKERS`. Each worker is a separate Node process with its own harness,
+browser, CSP-violation log and result file; the parent splits selected scenarios round-robin,
+merges results in declaration order and writes `.ui-verify/last-run.json` once. `--filter`
+and one-scenario runs automatically clamp to the number of selected scenarios, and `--headed`
+defaults to one worker unless `--workers` is explicit. Fixtures are generated once by the
+parent before workers start. There are no automatic retries: a failure stays red and reports
+its full scenario name and detail. On this repo's 111-scenario suite, 4 local workers took
+~50s wall time versus ~2+ minutes serial; the Release job runs the same default inside one
+ubuntu runner (4 vCPU).
+
+`UI_VERIFY_CPU=8` throttles each worker's browser for reproducing CI-only timing flakes.
 
 ### Reproducing a CI-only flake
 

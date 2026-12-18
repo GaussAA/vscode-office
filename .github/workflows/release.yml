@@ -49,8 +49,16 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # The performance gate reuses the same fixture cache as CI. Without this on a tag run,
+      # the release job regenerates ~200 MB of fixtures on the critical path.
+      - uses: actions/cache@v6
+        with:
+          path: .perf
+          key: perf-fixtures-${{ hashFiles('scripts/perf/fixtures.mjs') }}
+
       # Same gate as CI, re-run on the tagged commit: a tag is not evidence that the
-      # tree passed, so we do not take main.yml's word for it.
+      # tree passed, so we do not take main.yml's word for it. `verify:ui` parallelizes its
+      # scenarios across 4 browser/harness workers inside this job (see its runner).
       - name: Check, build, verify UI
         run: xvfb-run -a pnpm check:full
 

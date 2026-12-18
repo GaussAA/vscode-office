@@ -56,13 +56,18 @@
 总开关是仓库变量 `PUBLISH_ENABLED`（当前 `true`）；删掉它，tag 就只跑闸门、打包、上传 artifact，
 不发布、不创建 Release。
 
+**完成口径（2026-12-18 起）**：GitHub Release 创建成功即视为发布完成，可以立即向用户回复“已发布”；
+Marketplace / Open VSX 的传播是异步确认，用 `pnpm check:registries -- <version>` 在后台或稍后检查，
+不再阻塞完成回复。tag 上仍保留完整 `check:full`，不信任历史 CI 结果；优化只发生在执行速度：
+`verify:ui` 在单个 job 内默认 4 个 worker 并行分片，Release 恢复与 CI 相同的 `.perf` 缓存。
+
 ## 发一次版的清单（现在只需 5 步）
 
 - [ ] **1. 版本号**：`package.json` 的 `version` 与将要打的 tag 一致
 - [ ] **2. CHANGELOG**：把 `[Unreleased]` 并进 `## [<version>] - YYYY-MM-DD`，并留一个空的 `[Unreleased]`
 - [ ] **3. 本地预检**：`pnpm run check:release`
       （版本格式、CHANGELOG 小节、图标 ≥128px PNG、l10n、工作流自检；CI 会带 `--tag` 再比一次 tag 与版本）
-- [ ] **4. 提交并打 tag**：
+- [ ] **4. 提交并打 tag**：提交钩子已经自动跑 `pnpm check`（format/lint/baseline/typecheck/单测），不需要再单独重复。
       `bash
       git add -A && git commit -m "release: <version>"
       git tag -a v<version> -m "Data File Viewer (Parquet, JSONL) <version>"
@@ -72,19 +77,35 @@
 workflow 自动完成：`check:full` → `check:release --tag=` → 打包 → **Marketplace（OIDC）** →
 **Open VSX（trusted publishing）** → 上传 VSIX 工件 → **创建 GitHub Release**（标题、正文、SHA256、附件）。
 
-可选验证（注意传播延迟）：等几分钟后，用下面的命令确认两个注册表都能查到新版本（见"校验两个注册表"）。
+**本地默认不再跑全量闸门**（`check:full`、完整 `verify:ui`、`test:smoke`、`verify:perf` 都交给 Release 再跑一遍）；
+只在改动跨了高风险区域时按需跑定向 `pnpm verify:ui --filter=<场景>`。若需要本地验收包才运行
+`pnpm build && pnpm package` 并安装 VSIX；**不必手动建 GitHub Release**（workflow 幂等创建）。
+本地 `pnpm check` 已包含在提交钩子中，不需要为了发布额外再跑。
 
-`pnpm check:full` 与 `pnpm run package` **不必在本地再跑**：CI 在 tag 上跑完整闸门并打包。
-**不必手动建 GitHub Release**：workflow 在两个注册表发布成功后自动创建，幂等（已存在就跳过）。
+workflow 成功创建 GitHub Release 后即可判定发布完成；随后在后台运行
+`pnpm check:registries -- <version>`（默认每 30 秒轮询、15 分钟超时；`--once` 只查一次）确认两个市场可见。
+市场传播不是发布完成的阻塞条件（见下文）。
 
-## 校验两个注册表（两个都要，且要等）
+## 校验两个注册表（异步，不再阻塞发布）
 
-传播延迟实测（v6.9.0 与 v6.10.0 两次刷新）：**Open VSX 约 5–6 分钟**（其间直接 404 或旧版本号）、
-**Marketplace 约 9–10 分钟**。发布步骤返回 success 之后立刻查询会误判成失败——2026-11-12/13
-那两次都是第 4–7 次轮询才看到新版本，而旧数字（1 与 6 分钟）会让人在第 3 分钟就以为发挂了。
+**发布完成 = GitHub Release 绿**。两个市场需要传播时间，发布请求返回 success 后立刻查询会误判成失败；
+Open VSX 的 `allVersions` 会先出现新版本、`version` 字段稍后才更新；个别边缘节点在传播期还会短暂
+返回 404 / “Namespace not found”。用脚本在后台或稍后确认：
 
-轮询脚本的两个坑：Open VSX 的 `allVersions` 会先出现新版本、`version` 字段稍后才更新；Marketplace
-要带 `flags=914` 才返回版本列表。
+```powershell
+# PowerShell（需要代理时设置 NODE_OPTIONS/HTTPS_PROXY）
+pnpm check:registries -- <version>             # 默认 30s 间隔，最多 15 分钟
+pnpm check:registries -- <version> --once      # 只查一次
+pnpm check:registries -- <version> --interval=20 --timeout=1200
+```
+
+脚本顺序查询两个市场（避免某些 HTTP 代理并发 CONNECT 时误报），两个都等于目标版本才退出 0；
+`--once` 未齐时退出 1 不代表发布失败，只是传播未完成。实现见 `scripts/check-registries.mjs`。
+
+历史实测传播延迟（v6.9.0/v6.10.0，及 2026-12 的发布）：**Open VSX 约 3–6 分钟，Marketplace 约 7–10 分钟**；
+这属于外部传播时间，不再是发布回复的阻塞条件。
+
+仍需手工核对时：
 
 ```bash
 # Open VSX：期望 "version":"<version>"
@@ -108,9 +129,9 @@ curl -s -X POST 'https://marketplace.visualstudio.com/_apis/public/gallery/exten
 工作流把 Marketplace 排在 Open VSX 之前不是随意：Marketplace 验证更严，它在前面失败就什么都没发出去，
 代价最小。细节与三条实测坑见 `docs/release/trusted-publishing.md` 的 G 节。
 
-## 校验两个注册表（可选）
+## 校验两个注册表（手工 curl，可选）
 
-等几分钟让两个注册表传播，再验证新版本可见：
+等几分钟让两个注册表传播，再验证新版本可见（优先用上面的 `pnpm check:registries`）：
 
 ```bash
 # Marketplace

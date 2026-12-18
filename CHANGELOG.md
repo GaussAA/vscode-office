@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.3.2] - 2026-12-18
+
+### Changed
+
+- **Faster release verification without dropping any gate.** `pnpm verify:ui` now shards its
+  scenarios across up to 4 browser/harness workers in one job (default `min(4, CPU)`,
+  `--workers=N` / `UI_VERIFY_WORKERS`, automatic clamp for `--filter`/headed runs); local
+  full suite wall time dropped from ~2+ minutes to ~50s. The Release workflow restores the
+  same `.perf` fixture cache as CI. Release completion is now defined as GitHub Release
+  success; Marketplace / Open VSX propagation is confirmed asynchronously with the new
+  `pnpm check:registries -- <version>` script instead of blocking the release report. Local
+  release preflight no longer repeats the full gate: commit-hook `pnpm check` +
+  `check:release` (and a package only when a local acceptance VSIX is needed). No extension
+  runtime behavior changed.
+
 ## [7.3.1] - 2026-12-18
 
 ### Fixed
