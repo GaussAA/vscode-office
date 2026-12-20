@@ -76,6 +76,7 @@ import {
   type ParquetColumnFilter,
 } from "./parquetPageFilter";
 import { useParquetRowFilters } from "./useParquetRowFilters.ts";
+import { useParquetPageData } from "./useParquetPageData.ts";
 
 /** Bound one batch request; a schema with hundreds of structured columns scans in clicks. */
 const STRUCTURED_SCAN_BATCH = 32;
@@ -90,15 +91,6 @@ import "./Parquet.less";
  * Run background work when the page is idle. Prefetching the next chunk is a full data page per
  * column and runs on the same thread as React; let the visible render go first.
  */
-function schedulePrefetch(run: () => void): () => void {
-  if (typeof requestIdleCallback === "function") {
-    const handle = requestIdleCallback(run, { timeout: 1_500 });
-    return () => cancelIdleCallback(handle);
-  }
-  const handle = window.setTimeout(run, 250);
-  return () => window.clearTimeout(handle);
-}
-
 /** What the view shows before a session has measured anything. The session owns the real values. */
 const UNMEASURED_PAGING: PagingSnapshot = { pageSize: MIN_ROWS_PER_PAGE, totalPages: 1 };
 
@@ -215,14 +207,10 @@ function ParquetViewer({ dark }: { dark: boolean }) {
   const [tableBodyWidth, setTableBodyWidth] = useState(0);
   /** Bumped when the page size changes, so the page loader runs against the new slicing. */
   const [reloadToken, setReloadToken] = useState(0);
-  const [pageRows, setPageRows] = useState<Record<string, unknown>[]>([]);
   const [filterFocus, setFilterFocus] = useState<{ column: string; nonce: number }>({
     column: "",
     nonce: 0,
   });
-  const [loadedPage, setLoadedPage] = useState(0);
-  const [loadedStart, setLoadedStart] = useState(0);
-  const [pageLoading, setPageLoading] = useState(false);
   /** Stable per-document UI key. The row/width/filter restore is keyed by this, not the path. */
   const [documentKey, setDocumentKey] = useState<string | undefined>(undefined);
   const [fieldFilter, setFieldFilter] = useState("");
@@ -586,21 +574,19 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     });
   }, []);
 
-  const onPageLoadedRef = useRef<((start: number, loaded: number) => void) | undefined>(
-    announcePage,
-  );
-
-  useEffect(() => {
-    onPageLoadedRef.current = announcePage;
-  }, [announcePage]);
+  const { pageRows, loadedPage, loadedStart, pageLoading, resetPageData } = useParquetPageData({
+    sessionRef,
+    fileInfo,
+    page,
+    reloadToken,
+    onPageLoaded: announcePage,
+    onError: setError,
+  });
 
   const resetPage = useCallback(() => {
-    setPageRows([]);
-    setLoadedPage(0);
-    setLoadedStart(0);
-    setPageLoading(false);
+    resetPageData();
     setPaging(UNMEASURED_PAGING);
-  }, []);
+  }, [resetPageData]);
 
   /** Briefly true right after a copy, so the button can answer instead of staying silent. */
   const [copied, setCopied] = useState(false);
@@ -831,40 +817,6 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     observer.observe(element);
     return () => observer.disconnect();
   }, [fileInfo, sessionRef, siderWidth, tableWrapRef]);
-
-  // Page loading effect
-  useEffect(() => {
-    const session = sessionRef.current;
-    if (!session) return;
-    setPageLoading(true);
-    // Aborted from the cleanup rather than flipping a captured `let`: the session already
-    // guards staleness, this only stops a superseded page from writing state.
-    const controller = new AbortController();
-    let cancelPrefetch: (() => void) | undefined;
-    void session
-      .showPage(page)
-      .then((snapshot) => {
-        if (controller.signal.aborted || snapshot.stale) return;
-        setPageRows(snapshot.rows);
-        setLoadedPage(page);
-        setLoadedStart(snapshot.start);
-        onPageLoadedRef.current?.(snapshot.start, snapshot.rows.length);
-        setPageLoading(false);
-        // Prefetch only once this page is on screen. Idle time keeps a cache hit fast.
-        cancelPrefetch = schedulePrefetch(() => {
-          if (!controller.signal.aborted) session.prefetch(page + 1);
-        });
-      })
-      .catch((cause: unknown) => {
-        if (controller.signal.aborted) return;
-        setPageLoading(false);
-        setError(cause instanceof Error ? cause.message : "Failed to read rows");
-      });
-    return () => {
-      controller.abort();
-      cancelPrefetch?.();
-    };
-  }, [fileInfo, page, reloadToken, sessionRef]);
 
   // Persistence effect: save the current row position
   useEffect(() => {
