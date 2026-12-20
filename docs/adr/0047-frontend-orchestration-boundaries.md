@@ -15,8 +15,13 @@
 1. **Parquet 按状态所有权拆 hook**：
    - `useParquetRowFilters` 拥有持久化筛选、范围、宿主全文件扫描请求、命中页映射和筛选分页；
    - `useParquetPageData` 拥有当前页快照、加载取消和 prefetch；
-   - `useParquetProfile` 拥有 profile、列扫描、空值 share 缓存、面板动作和消息监听。
-     `ParquetViewer` 继续拥有文件打开、session、选择/键盘、布局和 JSX 组合；不引入全局 store。
+   - `useParquetProfile` 拥有 profile、列扫描、空值 share 缓存、面板动作和消息监听；
+   - `useParquetInspector` 拥有被检查的值、展示模型和复制回执；
+   - `useParquetSelection` 拥有光标、跳转高亮、announcement 和选择清理；
+     `useParquetCursorNavigation` 把光标连到当前行数据，`useParquetKeyboard` 只做按键翻译；
+   - `useParquetFileHandle` 拥有文件信息、session 和 rows-reader 句柄；`useParquetFileOpen` 拥有
+     open/init/openForce 握手、每文档 reset/restore、session 创建与清理。
+     `ParquetViewer` 继续拥有布局、搜索/筛选/列选择的接线和 JSX 组合；不引入全局 store。
 2. **宿主扫描共享实现**：`src/service/parquetColumnScan.ts` 提供平坦列按页、嵌套列按装配行的
    单一扫描器；search 和 filter 只提供自己的 predicate 与结果记账，取消类型仍由调用方持有。
 3. **Entry 共享展示层拆出两个 hook**：`useEntryValuePresentation` 负责选择/媒体/Markdown/JSON/
@@ -32,6 +37,8 @@
 ## 后果
 
 - 新增 parquet 功能优先扩展对应 hook 的接口，而不是继续给 `ParquetViewer` 加 state/effect。
+- 文件打开 hook 通过显式 reset/restore 动作调用各功能 hook，不让功能 hook 反向依赖文件打开
+  编排，也不让 session 句柄被多个模块直接改写。
 - 搜索和筛选的扫描修复只改 `parquetColumnScan` 一处；两者仍保持各自的取消和结果上限语义。
 - JSONL/JSON 的请求代码仍有表面重复，但领域差异被保留；未来若第三个查看器出现，再以真实差异
   为依据设计共享 seam。
