@@ -24,6 +24,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   page by column values (`contains`, `equals`, `not contains`, `empty`, `not empty`; multiple
   columns AND) while file paging and row numbers stay unchanged. Filters persist per file;
   search and row jumps clear them.
+- **Whole-file parquet filtering.** The filter bar now has a This page / Whole file scope.
+  Whole-file scans run in the host over only the filtered columns, return up to 50,000 matching
+  row indexes, and page through original pages that contain matches while keeping original row
+  numbers. Zero matches have a file-specific empty state.
+- **Large strings are streamed from the parquet worker in bounded chunks.** Strings above
+  4,000,000 characters are replaced by a placeholder with a 20,000-character preview and sent as
+  1,000,000-character messages. Tables and the inspector show the preview; Copy joins the full
+  rope on demand. Page filtering scans chunks without joining them.
+- **Nested parquet data-URL media joins raw-byte media cards.** The collector now recognizes
+  nested data URLs with the shared MIME table; bytes are decoded only when a card is activated
+  or saved, and preview/save limits use the header's estimated size.
 - **Markdown values in the JSONL/JSON value panel.** Both value panels now share the Markdown
   detector, sanitizer and external-link routing. A parsed Markdown string opens rendered with
   a Markdown/Raw switch; raw error lines and ordinary values keep their existing text view.

@@ -25,8 +25,8 @@ data URL 仍只识别光栅图片，`audio/wav`、`video/mp4` 等叶子在树和
 4. **预览仍走本地 Blob**：图片继续用 `img-src data:`；音频/视频在预览模式才解码 base64 并创建
    Blob URL，用 `<audio controls>` / `<video controls>` 呈现，不自动播放，不放宽 CSP 的
    `media-src blob:`。预览受 128 MB 上限约束，超过时只显示另存提示；Raw 标签保留原始 data URL。
-5. **边界**：本轮只统一顶层选中字符串的 data URL 媒体识别；嵌套媒体收集、原始字节与 data URL 的
-   来源适配仍各自保留，不把两个值面板的布局合并。
+5. **边界**：本轮先统一顶层选中字符串的 data URL 媒体识别；嵌套收集由后续
+   [ADR-0046](./0046-nested-data-url-media-collection.md) 接入共享收集器，两个值面板的布局仍不合并。
 
 ## 后果
 

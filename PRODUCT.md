@@ -70,10 +70,12 @@ minified 顶层数组。
   marked + DOMPurify 渲染，链接限 http(s)、远程图片变链接，渲染上限 100,000 字符；重文件按行组自适应
   分块，推测预取受 48 MB 未压缩预算限制（ADR-0033 至 ADR-0036）。
 - parquet 行解码在专用 Web Worker 中执行，主线程保留 Range 缓存与字节计数；Worker 不可用或失败时
-  自动回退主线程。解码后的行仍会复制回主线程（ADR-0039）。
-- parquet 页内筛选：列头漏斗或 filter bar 按列匹配（contains / equals / not contains / empty /
-  not empty），多列 AND，只作用于当前已加载页；页脚仍显示文件行区间，结果行携带原始文件行号；
-  条件按文件记住，搜索/行号跳转清筛选（ADR-0040）。
+  自动回退主线程。超过 4,000,000 字符的字符串由 worker 拆成 1,000,000 字符分块回传，主线程用
+  占位符显示有界预览，只有显式 Copy 才拼接完整文本（ADR-0039、ADR-0045）。
+- parquet 筛选：列头漏斗或 filter bar 按列匹配（contains / equals / not contains / empty /
+  not empty），多列 AND。默认只作用于当前已加载页；切到**全文件**后由宿主扫描被筛选列，按包含
+  命中的原始页分页，结果行携带原始文件行号，命中行号最多 50,000 个；条件按文件记住，搜索/行号
+  跳转清筛选（ADR-0040、ADR-0044）。
 - 两套值面板共享 Markdown 内容识别与渲染：parquet 详情面板和 JSONL/JSON 值面板用同一套前缀检测、
   marked + DOMPurify 净化、http(s) 外链与远程图片改写、100,000 字符预算；JSONL/JSON 的 Markdown
   字符串可切 Markdown/Raw，错误行与普通文本保持原路径（ADR-0041）。
@@ -81,6 +83,8 @@ minified 顶层数组。
   20,000 字符着色），Raw 保留分块全文；大型 JSON 默认 Raw，避免先只看到截断预览（ADR-0042）。
 - JSONL/JSON 的 data URL 媒体与 parquet 共享 MIME/扩展名元数据：除光栅图片外，音频与视频也可在
   值面板里预览（按需解码为 Blob，不自动播放）并另存为；超过 128 MB 只保留另存（ADR-0043）。
+  parquet 容器的嵌套媒体收集同时识别原始字节和 data URL，data URL 只在卡片激活/另存时解码
+  （ADR-0046）。
 - JSONL：左目录右详情；字节留在宿主，webview 只拿摘要加当前一条；全文件搜索按批流式返回并带上下文。
   目录优先显示身份标签（顶层身份键；该键是对象时再读一层）；摘要只有一个数 `SUMMARY_CHARS = 120`（建树、
   详情头、Raw 默认、目录标签与搜索片段同一口径，超出补 `… (N chars)`），没有 wrap 模式，所有条目固定
@@ -145,7 +149,7 @@ minified 顶层数组。
 - `scripts/ui-verify/` —— 无头浏览器场景与 fixture（含构造的 parquet/JSONL 文件）；断言 DOM 与交互帧间隔。
 - `scripts/perf/` —— 字节数与耗时预算；大文件缓存在本地。
 - `test/unit/`、`test/smoke/` —— 纯逻辑与真实宿主两层。
-- `docs/adr/0001`–`0043`、`GLOSSARY.md`、`CHANGELOG.md` —— 决策、术语与逐版说明。
+- `docs/adr/0001`–`0046`、`GLOSSARY.md`、`CHANGELOG.md` —— 决策、术语与逐版说明。
 - **没有的**（未来工作不得编造）：用户评价、安装量、Marketplace 评分、外部基准对比、用户研究、付费/商业
   承诺；以及未经闸门与截图验证的能力（本文件只记录证据在手的东西）。
 

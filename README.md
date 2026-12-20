@@ -82,11 +82,14 @@ Reading is lazy and stays usable on big files:
   at 100,000 characters, and oversized values are bounded in previews.
 - **Row decoding runs in a Web Worker.** The range cache and byte accounting stay on the main
   thread; the worker decodes row chunks off the UI thread. If the worker cannot start, the
-  viewer falls back to main-thread decoding.
-- **Page-local filters.** Use a column header funnel or the filter bar to add case-insensitive
+  viewer falls back to main-thread decoding. Strings above 4,000,000 characters are streamed
+  back as 1,000,000-character chunks with a bounded preview; Copy joins the full rope on demand.
+- **Page and whole-file filters.** Use a column header funnel or the filter bar to add case-insensitive
   column-value filters (`contains`, `equals`, `not contains`, `empty`, `not empty`) to the loaded
   page; multiple columns AND. The footer still describes file rows and the filter bar says how
-  many of this page's rows remain. Filters persist per file; search and row jumps clear them.
+  many of this page's rows remain. Switch the scope to **Whole file** to have the host scan every
+  row and page through original pages that contain matches. Filters persist per file; search and
+  row jumps clear them.
 - **JSON values are syntax-coloured.** In the JSONL/JSON value panel, containers and
   JSON-looking strings open in a Formatted view with the same tokenizer as parquet, up to
   20,000 characters; Raw keeps the full chunked text. Large values open in Raw first.
@@ -213,13 +216,15 @@ CI runs all three on every push, together with `pnpm build` and `pnpm run packag
 - A JSONL line above 8 MB is shown as raw text instead of a parsed tree, and the raw text is
   capped at 1,000,000 characters (with a notice) rather than the whole line.
 - Embedded parquet media plays only when the VS Code webview can decode its container/codec;
-  unsupported formats remain saveable. Saving one media value (parquet or inline image) is
+  unsupported formats remain saveable. Nested data URLs in parquet values join raw-byte media
+  in the media cards. Saving one media value (parquet or inline image) is
   capped at 256 MB; parquet candidates above 128 MB stay as save-only cards instead of creating
   a media Blob.
-- Row decoding is off the main thread, but decoded rows are still cloned back to it; a single
-  multi-hundred-megabyte string can still stall during that transfer.
-- Row filtering is page-local, not whole-file. Whole-file filtering needs a host scan/index and
-  its own paging semantics; it remains a known gap.
+- Large-string chunking covers strings above 4,000,000 characters up to nesting depth 4; the
+  main-thread fallback path still copies full strings, and Copy still joins chunks in one
+  synchronous action.
+- Whole-file filtering returns at most 50,000 matching row indexes and pages by original pages
+  that contain matches; a sparse match set can therefore show only a few rows per filtered page.
 - The JSONL tree is bounded: 20,000 nodes, 200 children per level, 12 levels. The tree says
   when it stopped; the value panel is how you read the rest of a value.
 - A directory window is bounded by bytes (4 MB), so a file of very large lines shows fewer

@@ -86,6 +86,8 @@ _Avoid_: Markdown 查看器（不是新 viewer/新格式）、把任意字符串
 parquet 值面板里的媒体卡片与按需创建的播放器/图片；卡片先显示类型、大小、路径和另存为，
 用户激活后才创建该候选的 Blob URL。JSONL/JSON 值面板里的图片/音频/视频 data URL 也属于这一
 类内容：图片直接用 data URL，音频/视频进入预览时才解码为本地 Blob，且不自动播放（ADR-0043）。
+parquet 容器的嵌套媒体收集同时识别原始字节和 data URL，data URL 只在卡片激活或另存时解码
+（ADR-0046）。
 它是值面板的一种内容，不是新的 viewer 或 Format。
 _Avoid_: 视频查看器、媒体格式支持
 
@@ -172,10 +174,17 @@ list、空二进制、空 map 都算作「没有数据」；只扫描前缀时�
 _Avoid_: 概览、统计报告、profiling（太泛，且暗示要整份扫）
 
 **Page filter（页内筛选）**:
-对当前已加载页的列值做匹配（包含 / 等于 / 不包含 / 为空 / 不为空），多列 AND；它不是搜索，也不是
-全文件筛选。页脚仍描述文件行区间，filter bar 显示本页剩余行；结果行保留原始文件行号。条件按文件
-持久化，搜索与行号跳转清筛选。见 [ADR-0040](./docs/adr/0040-parquet-page-filter.md)。
-_Avoid_: 全局筛选、过滤搜索（它是筛选，不是搜索）
+对当前已加载页的列值做匹配（包含 / 等于 / 不包含 / 为空 / 不为空），多列 AND；它不是搜索。
+页脚仍描述文件行区间，filter bar 显示本页剩余行；结果行保留原始文件行号。条件按文件持久化，
+搜索与行号跳转清筛选。默认范围是页内；显式切到全文件范围时见 Whole-file filter。见
+[ADR-0040](./docs/adr/0040-parquet-page-filter.md)。
+_Avoid_: 过滤搜索（它是筛选，不是搜索）
+
+**Whole-file filter（全文件筛选）**:
+filter bar 的显式范围：宿主只扫描被筛选的列，返回升序命中行号（最多 50,000 个），webview 按
+包含命中的原始页分页，再在页内只显示命中行。页脚页码是命中页序号，行号仍是文件原始行号；稀疏
+命中时一个命中页可能只有少量行。见 [ADR-0044](./docs/adr/0044-parquet-whole-file-filter.md)。
+_Avoid_: 把页内筛选说成全文件筛选
 
 **Typecheck baseline（类型闸门基线）**:
 `scripts/typecheck-baseline.json` 里记录的已知类型错误，只许减不许增。它现在是空的，所以规则退化为：任何类型错误都会让 `pnpm check` 失败。
