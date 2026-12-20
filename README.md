@@ -67,6 +67,29 @@ Reading is lazy and stays usable on big files:
   column is left unprofiled because leaf statistics do not describe a row. Click the badge (or
   press `i` on the focused field) for that column's top values and counts: the scan decodes only
   that column, stops after 200,000 rows, and the panel says how much it covered.
+- **A value panel that opens into the row.** Click a cell or the bottom bar to read the full value
+  in an in-flow, resizable panel. Ordinary values get Formatted/Raw text; media values get a
+  media pane beside the text, and narrow windows switch to Media/Text tabs. Copy still receives
+  the full value, generated only when you ask for it.
+- **Embedded media in parquet values.** Raw binary leaves recognised by magic bytes — MP4/WebM,
+  WAV/MP3/OGG/FLAC/M4A, PNG/JPEG/GIF/WebP/BMP — become media cards only when the value is
+  selected. Playback and image decoding are lazy and never autoplay; **Save as…** writes the
+  original bytes in 1 MB chunks (256 MB per value maximum). Unsupported containers stay as
+  save-only cards.
+- **Markdown values read like documents.** In both the parquet detail panel and the JSONL/JSON
+  value panel, string values with Markdown structure render GFM with sanitised HTML,
+  `http(s)`-only links and no remote image loads; Raw and Copy keep the source. Rendering stops
+  at 100,000 characters, and oversized values are bounded in previews.
+- **Row decoding runs in a Web Worker.** The range cache and byte accounting stay on the main
+  thread; the worker decodes row chunks off the UI thread. If the worker cannot start, the
+  viewer falls back to main-thread decoding.
+- **Page-local filters.** Use a column header funnel or the filter bar to add case-insensitive
+  column-value filters (`contains`, `equals`, `not contains`, `empty`, `not empty`) to the loaded
+  page; multiple columns AND. The footer still describes file rows and the filter bar says how
+  many of this page's rows remain. Filters persist per file; search and row jumps clear them.
+- **JSON values are syntax-coloured.** In the JSONL/JSON value panel, containers and
+  JSON-looking strings open in a Formatted view with the same tokenizer as parquet, up to
+  20,000 characters; Raw keeps the full chunked text. Large values open in Raw first.
 
 ![Parquet types](docs/screenshots/parquet-types.png)
 
@@ -119,6 +142,9 @@ lists entries, the right pane renders the selected entry as a tree (or as raw te
   `Copy value` always copies the whole value. Lines that cannot be parsed (`invalid`) or are
   above the 8 MB parse limit (`too-large`) read their raw text in the same panel instead of
   flooding the body.
+- **Inline images preview and save.** A selected `data:image/...;base64,...` leaf gets Image/Raw
+  tabs and only that leaf is decoded. **Save as…** decodes on demand and writes the original
+  bytes through the same chunked dialog path as parquet media (1 MB chunks, 256 MB max).
 - **The limits say so.** A line above 8 MB is shown as raw text instead of a tree; the raw text
   is capped at 1,000,000 characters with a notice; the tree reports its 20,000-node cap instead
   of ending without a word.
@@ -184,6 +210,14 @@ CI runs all three on every push, together with `pnpm build` and `pnpm run packag
   group it visits.
 - A JSONL line above 8 MB is shown as raw text instead of a parsed tree, and the raw text is
   capped at 1,000,000 characters (with a notice) rather than the whole line.
+- Embedded parquet media plays only when the VS Code webview can decode its container/codec;
+  unsupported formats remain saveable. Saving one media value (parquet or inline image) is
+  capped at 256 MB; parquet candidates above 128 MB stay as save-only cards instead of creating
+  a media Blob.
+- Row decoding is off the main thread, but decoded rows are still cloned back to it; a single
+  multi-hundred-megabyte string can still stall during that transfer.
+- Row filtering is page-local, not whole-file. Whole-file filtering needs a host scan/index and
+  its own paging semantics; it remains a known gap.
 - The JSONL tree is bounded: 20,000 nodes, 200 children per level, 12 levels. The tree says
   when it stopped; the value panel is how you read the rest of a value.
 - A directory window is bounded by bytes (4 MB), so a file of very large lines shows fewer

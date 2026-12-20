@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Parquet Copy text is generated only when Copy is used.** Selecting a value no longer
+  serialises an entire container into memory; the full string is built by the Copy action.
+  Container sizes whose bounded preview is cut, and UTF-8 byte counts for huge scalars, now show
+  `≥` so an estimate is not mistaken for an exact number.
+- **Embedded-media Save As is chunked.** The webview sends base64 in 1 MB messages, and the host
+  validates ordering, lengths and a 256 MB per-value limit before writing the original bytes.
+- **Media metadata is shared across the value panels.** Parquet magic-byte sniffing and
+  JSONL/JSON data-URL parsing now use the same raster set, MIME map and size formatter.
+- **Parquet row decoding runs in a Web Worker.** The main thread keeps the range cache and
+  byte accounting; the worker decodes row chunks off the UI thread. If the worker cannot
+  start or fails, the viewer falls back to main-thread decoding.
+- **Page-local parquet filters.** A column header funnel or the filter bar narrows the loaded
+  page by column values (`contains`, `equals`, `not contains`, `empty`, `not empty`; multiple
+  columns AND) while file paging and row numbers stay unchanged. Filters persist per file;
+  search and row jumps clear them.
+- **Markdown values in the JSONL/JSON value panel.** Both value panels now share the Markdown
+  detector, sanitizer and external-link routing. A parsed Markdown string opens rendered with
+  a Markdown/Raw switch; raw error lines and ordinary values keep their existing text view.
+- **JSON syntax highlighting in the JSONL/JSON value panel.** The shared tokenizer now colours
+  JSON containers and JSON-looking strings up to 20,000 characters in a Formatted view; Raw
+  keeps the full chunked text. Large JSON values open in Raw by default.
+
+### Added
+
+- **Heavy-row first-paint gate.** `verify:perf` now opens a synthetic two-row-group parquet whose
+  next group is ~50 MB, and asserts the first paint reads only the small opening group
+  (measured 0.50 MB of 48.8 MB).
+- **Inline JSONL/JSON images can be saved.** The selected data URL leaf gets a **Save as…**
+  action, decoded only on demand and written through the same chunked host dialog path as
+  parquet media. The media-save protocol, assembler and webview sender are now shared across
+  the value panels.
+- **Parquet media previews have a 128 MB candidate cap.** Larger candidates remain saveable
+  (up to the 256 MB save limit) but no longer create a Blob and media element.
+
 ## [7.4.0] - 2026-12-18
 
 ### Added

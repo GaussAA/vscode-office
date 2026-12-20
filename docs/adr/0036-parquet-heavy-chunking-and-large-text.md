@@ -56,11 +56,16 @@ preview 首屏只预取小 group（如 group 1 约 5 MB），不会预取 90 MB/
 - 单测：`parquet-chunking.test.ts` 覆盖轻文件、preview 形态、100 行 group、超大 group、预算阈值、
   session 预取 gate 与显式页读取；`parquet-preview.test.ts` 覆盖巨大 JSON 字符串不解析；
   `external-link.test.ts` 覆盖超大值提前拒绝。
+- `verify:perf` 新增 `parquet-heavy-first-paint-bytes`（2026-12-20）：合成的 2 组 / 200 行文件，首组
+  100 小行，次组 100 × ~500 KB 随机字符串；首屏必须 ≤8 MB 且 <25% 文件，实测 0.50 MB / 48.8 MB。
+  这把自适应 chunk 与 48 MB 预取预算变成 CI 不变量。
 - 实测（efficient harness，1500×850）：首屏 ready 1.67s → **1.47s**，点击单元格 2.19s → **0.23s**；
   真实 VS Code 扩展 webview 打开 preview.parquet：ready **3.55s**、点击 rows 单元格 **77ms**。
   跳到 55,000 行重 group 约 2.4s（单次显式读取），不再伴随后台预取阻塞。
 - 不改写用户这份 882 MB 数据文件；它的单个超大行（最高 ~458 MB）决定了重页的固有解码成本。若需要
   全范围更顺滑，应在生成端降低单行文本大小或重写，而查看器不再 speculative 解码整段重数据。
+- 2026-12-20：行解码进一步移入 Web Worker，显式重页解码不再占用 webview 主线程；见
+  [ADR-0039](./0039-parquet-worker-decode.md)。
 
 ## Considered Options
 

@@ -55,9 +55,11 @@ parquet BYTE_ARRAY 的 `Uint8Array`/`ArrayBuffer`，不解析 base64、data URL 
 ### 4. 另存为走宿主保存对话框
 
 卡片上的“另存为…”始终可用，默认文件名 `<列>-row<N>-<相对媒体路径>.<扩展名>`（如
-`inputs-row8-video.mp4`）。Webview 通过 `parquetSaveMedia` 发送 base64、建议文件名和 requestId；
-宿主只接受 basename（清洗目录分隔符/控制字符），由 `vscode.window.showSaveDialog` 决定目标，
-再用 `workspace.fs.writeFile` 写原始字节。Webview 不能指定目录。取消不提示；成功/失败用现有消息条。
+`inputs-row8-video.mp4`）。Webview 先通过共享的 `mediaSave` 发送 `{requestId, fileName, totalBytes,
+chunkCount}`，再按序通过 `mediaSaveChunk` 发送 1 MB 原始字节/块的 base64；宿主在
+`MediaSaveAssembler` 中校验顺序、解码长度与 256 MB 单值上限，只接受 basename（清洗目录
+分隔符/控制字符），由 `vscode.window.showSaveDialog` 决定目标，再用 `workspace.fs.writeFile` 写
+原始字节。Webview 不能指定目录。取消不提示；成功/失败用现有消息条。
 
 ### 5. CSP 只加回 `media-src blob:`
 
@@ -83,6 +85,8 @@ ADR-0005 记录此次有意的例外回归。
 
 - 实际可播取决于 VS Code Electron 的解码器；常见 MP4/H.264 当前实测可行，音频仅对能解码的容器/
   编码可播；不支持时仍可另存原始字节。
+- 单个候选超过 128 MB 时不再创建 Blob/播放器，只保留另存（上限 256 MB）；避免为了播放再复制一份
+  巨大字节。
 - 选中含媒体的值不再把媒体字节展开为 hex；这是有意的可读性/内存取舍，Copy 也遵循同一表示。
 - 媒体卡片的真实播放、图片解码和另存为需要在真实 VS Code 中验收；无头浏览器只证明 DOM 与
   系统 Chrome 的编解码器，不替代真实宿主 smoke/验收。
@@ -98,7 +102,8 @@ ADR-0005 记录此次有意的例外回归。
 - `src/react/view/parquet/ParquetDetailPanel.tsx`：文档流内详情面板、左右分栏/窄窗标签、可调高度与宽度（布局见 ADR-0034）。
 - `src/react/view/parquet/ParquetInspector.tsx`：底栏选择摘要与开合切换（展开的详情面板已拆到 detail 组件）。
 - `src/react/view/parquet/Parquet.tsx`：详情与表格/底栏的文档流关系、另存为消息与尺寸持久化。
-- `src/provider/officeViewerProvider.ts`、`src/common/parquetMediaTypes.ts`：宿主保存对话框。
+- `src/provider/officeViewerProvider.ts`、`src/provider/mediaSaveHost.ts`、`src/common/mediaSaveTypes.ts`：
+  宿主保存对话框（P1 起与 JSONL/JSON 内嵌图片共享同一协议与组装器）。
 - `src/common/webviewCsp.ts`、`test/unit/webview-csp.test.ts`：`media-src blob:`。
 - `test/unit/parquet-media.test.ts`、`test/unit/parquet-preview.test.ts`：魔数、递归/上限、占位、
   文件名、base64。

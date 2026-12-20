@@ -64,12 +64,29 @@ minified 顶层数组。
   空值率（读 row-group statistics，不解码列；未写统计、部分行组、嵌套列三种状态各自明说），点开字段行
   （或按 `i`）看该列的 top-N 与基数——扫描只解这一列、默认前 20 万行，并标明覆盖范围。这两层都由宿主侧
   接缝回答（ADR-0020）。
+- parquet 值检查：选中值在文档流内的详情面板读全文（普通值 Formatted/Raw，含媒体值左右分栏，窄窗切
+  Media/Text 标签；高度与分栏比例按文件记住）；原始二进制媒体按魔数识别为视频/音频/图片，卡片按需
+  创建 Blob、不自动播放，另存为以 1 MB 分块写回（单值上限 256 MB）；Markdown 字符串按内容识别，
+  marked + DOMPurify 渲染，链接限 http(s)、远程图片变链接，渲染上限 100,000 字符；重文件按行组自适应
+  分块，推测预取受 48 MB 未压缩预算限制（ADR-0033 至 ADR-0036）。
+- parquet 行解码在专用 Web Worker 中执行，主线程保留 Range 缓存与字节计数；Worker 不可用或失败时
+  自动回退主线程。解码后的行仍会复制回主线程（ADR-0039）。
+- parquet 页内筛选：列头漏斗或 filter bar 按列匹配（contains / equals / not contains / empty /
+  not empty），多列 AND，只作用于当前已加载页；页脚仍显示文件行区间，结果行携带原始文件行号；
+  条件按文件记住，搜索/行号跳转清筛选（ADR-0040）。
+- 两套值面板共享 Markdown 内容识别与渲染：parquet 详情面板和 JSONL/JSON 值面板用同一套前缀检测、
+  marked + DOMPurify 净化、http(s) 外链与远程图片改写、100,000 字符预算；JSONL/JSON 的 Markdown
+  字符串可切 Markdown/Raw，错误行与普通文本保持原路径（ADR-0041）。
+- 两套值面板共享 JSON 语法 tokenizer：JSONL/JSON 的对象、数组和 JSON 字符串默认 Formatted（最多
+  20,000 字符着色），Raw 保留分块全文；大型 JSON 默认 Raw，避免先只看到截断预览（ADR-0042）。
 - JSONL：左目录右详情；字节留在宿主，webview 只拿摘要加当前一条；全文件搜索按批流式返回并带上下文。
   目录优先显示身份标签（顶层身份键；该键是对象时再读一层）；摘要只有一个数 `SUMMARY_CHARS = 120`（建树、
   详情头、Raw 默认、目录标签与搜索片段同一口径，超出补 `… (N chars)`），没有 wrap 模式，所有条目固定
   行高虚拟列表；选中值在树的下沿停靠值面板里读全文——按行虚拟化、预算 4,000,000 字符、可展开铺满右栏、
   复制始终是整值；`invalid` / `too-large` 的错误原文也走这个面板。单行解析上限 8 MB；原文上限 1,000,000
-  字符（明确标出截断）；目录窗口按 4 MB 预算加载，填不满一屏时末尾留一行显式 Load more。
+  字符（明确标出截断）；目录窗口按 4 MB 预算加载，填不满一屏时末尾留一行显式 Load more；选中的
+  `data:image/...;base64,...` 叶子可在值面板里切 Image/Raw，只解码当前叶子，并可另存为原始图片
+  （与 parquet 媒体共用 1 MB 分块协议，ADR-0037）。
 - 全文件搜索：parquet 1M 行约 1.3 s、JSONL 20 万行 0.3–0.5 s，都是被性能闸门守住的不变量。
 - 对比：命令式（Comparison preview，ADR-0021）打开两个 parquet，一张表按列给左右两侧的空值率、区间与
   差异，分组为新增/消失/类型变化/变化/无法比较/相同；只读两边 footer、不解码任何一列；行数差是结论而
@@ -93,8 +110,8 @@ minified 顶层数组。
   7.0.0 删掉表格是反向操作，不构成「新增格式」的判据。JSON 只作为命令式只读检查器存在：不写
   `contributes.customEditors`、不注册 `.json`、不改 `.json` 的默认编辑器、不编辑、不校验 schema、
   不支持 JSONC。
-- **下一步方向**：交互与无障碍（ADR-0023）——先给 parquet 加可听反馈（翻页/搜索/选中的 live region），
-  再把动效令牌扩到 JSONL 与 JSON。它**尚未实现**，不得写进上面的能力清单。
+- **交互与无障碍（ADR-0023）**：parquet 的翻页/搜索/选中 live region 与键盘路径已落地，动效令牌覆盖
+  JSONL/JSON；没有成文的 WCAG 等级目标，也没有做过真实读屏验证。
 - **身份独立、可与上游共存**：`GaussAA.office-viewer-plus`，不覆盖 `cweijan.vscode-office`；上游是只读
   参考资料，不 merge、不 rebase（ADR-0002）。
 - **严格跟随 VS Code 主题**，包括 antd 组件；没有自带的明暗开关。
@@ -126,7 +143,7 @@ minified 顶层数组。
 - `scripts/ui-verify/` —— 无头浏览器场景与 fixture（含构造的 parquet/JSONL 文件）；断言 DOM 与交互帧间隔。
 - `scripts/perf/` —— 字节数与耗时预算；大文件缓存在本地。
 - `test/unit/`、`test/smoke/` —— 纯逻辑与真实宿主两层。
-- `docs/adr/0001`–`0030`、`GLOSSARY.md`、`CHANGELOG.md` —— 决策、术语与逐版说明。
+- `docs/adr/0001`–`0042`、`GLOSSARY.md`、`CHANGELOG.md` —— 决策、术语与逐版说明。
 - **没有的**（未来工作不得编造）：用户评价、安装量、Marketplace 评分、外部基准对比、用户研究、付费/商业
   承诺；以及未经闸门与截图验证的能力（本文件只记录证据在手的东西）。
 

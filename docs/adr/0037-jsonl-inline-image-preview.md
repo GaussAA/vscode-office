@@ -1,6 +1,6 @@
 # ADR-0037 JSONL / JSON 值面板的内嵌图片预览
 
-- 状态：已接受（2026-12-18，随 7.4.0 发布）
+- 状态：已接受（2026-12-18，随 7.4.0 发布；2026-12-20 补另存为）
 - 日期：2026-12-18
 - 相关：[ADR-0030 JSONL 值面板](./0030-jsonl-value-panel.md)、[ADR-0033 parquet 内嵌媒体](./0033-parquet-embedded-media.md)
 
@@ -33,7 +33,9 @@ JSON 命令预览共用 `EntryDetail` / `EntryValuePanel`，此前把 data URL �
    原始尺寸间切换，原始尺寸超出时面板内滚动；沿用 Expand 按钮和值栏键盘语义。
 8. **失败可见**：支持 MIME 但 base64 损坏/浏览器无法解码时，Image 视图显示错误提示，Raw 仍可查看
    原始 data URL；不静默退回普通文本。
-9. **不做另存为/下载**：本轮只做预览；现有复制原始值可用。
+9. **另存为（2026-12-20 起）**：选中的内嵌图片叶子提供 **Save as…**；只在显式动作时解码 data URL
+   正文，然后走与 parquet 媒体共享的 `mediaSave` 分块协议（1 MB/块、单值 256 MB 上限），由宿主
+   保存对话框写原始字节。成功/失败/超限在值面板内显示；不在树里预解码 base64。
 
 ## 验证
 
@@ -44,4 +46,5 @@ JSON 命令预览共用 `EntryDetail` / `EntryValuePanel`，此前把 data URL �
 - 真实文件：111 个内嵌 JPEG 全部识别；真实 VS Code 扩展打开该 JSONL，展开并选中
   `messages[1].content[1].image_url.url`，自动展开 Image，解码 **1280×800**，摘要
   `[image/jpeg · 210.3 KB]`，约 3.2s（含打开、展开树、解码）。
-- 影响面：JSONL UI 29/29、JSON 预览 UI 3/3 通过；未改 CSP、未新增网络请求或宿主消息协议。
+- 影响面：JSONL UI 29/29、JSON 预览 UI 3/3 通过；未改 CSP、未新增网络请求；P1 起新增共享的
+  `mediaSave` / `mediaSaveChunk` / `mediaSaveResult` 宿主消息，供 parquet 与 JSONL/JSON 共用。

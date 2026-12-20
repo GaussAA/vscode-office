@@ -77,9 +77,9 @@ parquet 表格与底部选择条之间的文档流面板，用于读当前值的
 _Avoid_: 右侧栏（整块面板并不在表格右侧）、浮层、弹窗；把“值”只当成文本
 
 **Markdown preview（Markdown 预览）**:
-parquet 详情面板对看起来是 Markdown 的字符串值（README、`text`/`readme` 等）给出的渲染视图：
-不靠列名，按内容强/弱信号识别；默认显示渲染后的标题/表格/代码，Raw 切回源码，前端消毒并
-不外载远程图片。普通纯文本仍按原文处理，不当作 Markdown。
+parquet 详情面板与 JSONL/JSON 值面板对看起来是 Markdown 的字符串值（README、`text`/`readme` 等）
+给出的渲染视图：不靠列名，按内容强/弱信号识别；默认显示渲染后的标题/表格/代码，Raw 切回源码，
+前端消毒并不外载远程图片。普通纯文本、错误行原文仍按原文处理，不当作 Markdown（ADR-0041）。
 _Avoid_: Markdown 查看器（不是新 viewer/新格式）、把任意字符串都叫 Markdown
 
 **Media preview（媒体预览）**:
@@ -168,6 +168,12 @@ list、空二进制、空 map 都算作「没有数据」；只扫描前缀时�
 扫描结果按文档指纹缓存，重开同一文件不再扫描；这仍然不是整文件解码，也不改变分页。
 口径见 [ADR-0020](./docs/adr/0020-column-profile-direction.md)。
 _Avoid_: 概览、统计报告、profiling（太泛，且暗示要整份扫）
+
+**Page filter（页内筛选）**:
+对当前已加载页的列值做匹配（包含 / 等于 / 不包含 / 为空 / 不为空），多列 AND；它不是搜索，也不是
+全文件筛选。页脚仍描述文件行区间，filter bar 显示本页剩余行；结果行保留原始文件行号。条件按文件
+持久化，搜索与行号跳转清筛选。见 [ADR-0040](./docs/adr/0040-parquet-page-filter.md)。
+_Avoid_: 全局筛选、过滤搜索（它是筛选，不是搜索）
 
 **Typecheck baseline（类型闸门基线）**:
 `scripts/typecheck-baseline.json` 里记录的已知类型错误，只许减不许增。它现在是空的，所以规则退化为：任何类型错误都会让 `pnpm check` 失败。
