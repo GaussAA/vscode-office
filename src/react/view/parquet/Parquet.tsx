@@ -1,5 +1,5 @@
 import { App, ConfigProvider } from "antd";
-import type { ColumnsType, TableRef } from "antd/es/table";
+import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "@vscode/codicons/dist/codicon.css";
 import { $t } from "../../i18n/i18nConfig.ts";
@@ -22,7 +22,6 @@ import {
   DETAIL_MEDIA_RATIO_DEFAULT,
   INDEX_COLUMN_WIDTH,
   MIN_ROWS_PER_PAGE,
-  ROW_HEIGHT,
   SIDER_DEFAULT,
   SIDER_MAX,
   SIDER_MIN,
@@ -34,7 +33,7 @@ import { loadPersistedRow } from "./parquetPersistence.ts";
 import { loadParquetUi, saveParquetUi } from "./parquetUiState.ts";
 import { chooseParquetChunkSize, createPrefetchBudget } from "./parquetChunking.ts";
 import { clearParquetLocalCaches } from "./parquetCacheStorage.ts";
-import { type CellCursor, type TableRow } from "./parquetCell.tsx";
+import type { TableRow } from "./parquetCell.tsx";
 
 import ParquetTopBar from "./ParquetTopBar.tsx";
 import ParquetPager from "./ParquetPager.tsx";
@@ -45,7 +44,6 @@ import ParquetDetailPanel from "./ParquetDetailPanel.tsx";
 import ParquetFilterBar from "./ParquetFilterBar.tsx";
 import ParquetGuard from "./ParquetGuard.tsx";
 import ParquetErrorPane from "./ParquetErrorPane.tsx";
-import { useParquetInspection } from "./useParquetInspection.ts";
 import { useParquetColumnLayout } from "./useParquetColumnLayout.ts";
 import { useParquetSiderResize } from "./useParquetSiderResize.ts";
 import { useParquetColumnFocus } from "./useParquetColumnFocus.ts";
@@ -58,11 +56,14 @@ import {
 import { useParquetRowFilters } from "./useParquetRowFilters.ts";
 import { useParquetPageData } from "./useParquetPageData.ts";
 import { useParquetProfile } from "./useParquetProfile.ts";
+import { useParquetInspector } from "./useParquetInspector.ts";
+import { useParquetSelection } from "./useParquetSelection.ts";
+import { useParquetCursorNavigation } from "./useParquetCursorNavigation.ts";
+import { useParquetKeyboard } from "./useParquetKeyboard.ts";
 
 import { useParquetSearch, type ParquetSearchScope } from "./useParquetSearch.ts";
 import ParquetTable from "./ParquetTable.tsx";
 import { buildParquetColumns } from "./parquetColumns.tsx";
-import { resolveParquetKey } from "./parquetKeymap.ts";
 import { ErrorBoundary } from "../../components/ErrorBoundary.tsx";
 import "./Parquet.less";
 
@@ -87,14 +88,8 @@ type ParquetOpenPayload = Pick<OfficeOpenMessage, "path" | "buffer" | "bufferBas
 function ParquetViewer({ dark }: { dark: boolean }) {
   const { message } = App.useApp();
   const [fileInfo, setFileInfo] = useState<ParquetFileInfo | null>(null);
-  const [rowJump, setRowJump] = useState<number | null>(null);
-  const [inspected, setInspected] = useState<{
-    row: number;
-    column: string;
-    value: unknown;
-  } | null>(null);
-  const inspection = useParquetInspection(inspected, fileInfo?.columns ?? []);
-  const getFullText = inspection.fullText;
+  const { inspected, setInspected, clearInspected, inspection, getFullText, copied, copyValue } =
+    useParquetInspector(fileInfo);
   /**
    * The value panel. Collapsed, the bottom bar stays one line; expanded, it shows the whole value
    * wrapped over a few lines with its size and a raw/formatted switch. This replaces the native
@@ -115,8 +110,6 @@ function ParquetViewer({ dark }: { dark: boolean }) {
   /** True once the user answered "open anyway": the retry must not be gated again. */
   const forcedRef = useRef(false);
   const lastPathRef = useRef<string | undefined>(undefined);
-  /** Keyboard cursor into the grid; null until an arrow key (or a click) lands somewhere. */
-  const [cursor, setCursor] = useState<CellCursor | null>(null);
   /** Owns the page cache, cancellation and the page<->row arithmetic. */
   const sessionRef = useRef<ParquetSession | null>(null);
   /** Worker-backed row decoder for the open file; falls back to the main thread on failure. */
@@ -233,18 +226,8 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     [documentKey, selectedColumns.length],
   );
 
-  /** The virtual table owns scrolling; cursor moves and row jumps go through its ref. */
-  const tableRef = useRef<TableRef>(null);
-  /** Pending focus retry while the virtual list renders the cursor's row. */
-  const focusTimer = useRef(0);
-  const cursorRef = useRef<CellCursor | null>(null);
-  /** Where the cursor should land once a page turned by keyboard has loaded. */
-  const pendingCursor = useRef<{ where: "first" | "last"; col: number } | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  /** Absolute row the footer jump aimed at, highlighted until the next navigation. */
-  const [targetRow, setTargetRow] = useState<number | null>(null);
   const fileInfoRef = useRef<ParquetFileInfo | null>(null);
-  const clearInspectedForProfile = useCallback(() => setInspected(null), []);
   const {
     profile,
     profilePanel,
@@ -264,8 +247,24 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     scanStructured,
   } = useParquetProfile({
     fileInfoRef,
-    onBeforeOpenProfile: clearInspectedForProfile,
+    onBeforeOpenProfile: clearInspected,
   });
+
+  const selection = useParquetSelection({ fileInfo, setInspected, dismissProfilePanel });
+  const {
+    tableRef,
+    cursor,
+    targetRow,
+    setTargetRow,
+    rowJump,
+    setRowJump,
+    announcement,
+    selectCell,
+    clearSelection,
+    clearPendingCursor,
+    announcePage,
+    announceSearch,
+  } = selection;
 
   const { activeColumn, setActiveColumn, focusColumn, pinnedColumn, pinSide, clearPin } =
     useParquetColumnFocus({
@@ -318,54 +317,12 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     [changeSelectedColumns, focusColumn, selectedColumns, showOnlySelected],
   );
 
-  // Keep the cursor in a ref as well as state: several keydowns can arrive before React
-  // re-renders, and each one must move from the position the previous one reached.
-  const selectCell = useCallback(
-    (next: CellCursor | null) => {
-      cursorRef.current = next;
-      setCursor(next);
-      // Selecting a cell opens the value panel in the same dock the profile panel uses; close
-      // the profile here rather than in an effect, so the update has an event behind it.
-      dismissProfilePanel();
-    },
-    [dismissProfilePanel],
-  );
-
-  // Every page change drops the inspector, the cursor and the jump highlight: they all
-  // point at rows on the old page. `jumpToRow` re-sets the highlight right after this.
-  /**
-   * What a screen reader hears about navigation and search.
-   *
-   * One region, latest event wins: selection is announced by the inspector (it owns the
-   * debounced per-cell message), and this one carries the two answers the reader cannot
-   * otherwise get — which page arrived, and whether a search found anything.
-   */
-  const [announcement, setAnnouncement] = useState("");
-
-  const announcePage = useCallback(
-    (start: number, loaded: number) => {
-      const total = fileInfoRef.current?.rowCount ?? 0;
-      setAnnouncement(formatRowRange(start, loaded, total));
-    },
-    [fileInfoRef],
-  );
-
-  const announceSearch = useCallback((matches: number) => {
-    setAnnouncement(
-      matches === 1
-        ? $t("parquet.matchCountOne", { count: 1 })
-        : $t("parquet.matchCountMany", { count: matches }),
-    );
-  }, []);
-
   const goToPage = useCallback(
     (next: number | ((current: number) => number)) => {
-      setInspected(null);
-      selectCell(null);
-      setTargetRow(null);
+      clearSelection();
       setPage(next);
     },
-    [selectCell],
+    [clearSelection],
   );
 
   const {
@@ -394,12 +351,10 @@ function ParquetViewer({ dark }: { dark: boolean }) {
   const changeRowFilters = useCallback(
     (next: ParquetColumnFilter[]) => {
       applyRowFilters(next);
-      setInspected(null);
-      selectCell(null);
-      pendingCursor.current = null;
-      setTargetRow(null);
+      clearSelection();
+      clearPendingCursor();
     },
-    [applyRowFilters, selectCell],
+    [applyRowFilters, clearSelection, clearPendingCursor],
   );
 
   const startColumnFilter = useCallback((columnName: string) => {
@@ -543,24 +498,6 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     setPaging(UNMEASURED_PAGING);
   }, [resetPageData]);
 
-  /** Briefly true right after a copy, so the button can answer instead of staying silent. */
-  const [copied, setCopied] = useState(false);
-  const copyTimer = useRef(0);
-
-  /** One copy path: clipboard, then a receipt. Silence after "Copy" reads as "nothing happened". */
-  const copyValue = useCallback((text: string) => {
-    void navigator.clipboard
-      .writeText(text)
-      .then(() => {
-        setCopied(true);
-        window.clearTimeout(copyTimer.current);
-        copyTimer.current = window.setTimeout(() => setCopied(false), 1200);
-      })
-      .catch(() => undefined);
-  }, []);
-
-  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
-
   const filteredPage = useMemo(
     () => filterParquetPage(pageRows, fileInfo?.columns ?? [], rowFilters),
     [pageRows, fileInfo, rowFilters],
@@ -576,6 +513,33 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       key: `${page}-${rowNumbers[index]}`,
     }));
   }, [visiblePageRows, rowNumbers, page]);
+
+  const { revealCursor } = useParquetCursorNavigation({
+    selection,
+    fileInfo,
+    visiblePageRows,
+    rowNumbers,
+    loadedPage,
+    page,
+    setInspected,
+    tableWrapRef,
+  });
+  const { handleTableKeyDown } = useParquetKeyboard({
+    selection,
+    revealCursor,
+    fileInfo,
+    visiblePageRows,
+    rowNumbers,
+    displayedPage,
+    displayedPageCount,
+    goToDisplayedPage,
+    tableBodyHeight,
+    tableWrapRef,
+    inspected,
+    setInspected,
+    getFullText,
+    copyValue,
+  });
 
   const loadParquet = useCallback(
     async (payload: ParquetOpenPayload) => {
@@ -597,11 +561,9 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       rowsReaderRef.current?.dispose();
       rowsReaderRef.current = null;
       resetPage();
-      setInspected(null);
-      selectCell(null);
+      clearSelection();
       setActiveColumn(null);
       clearPin();
-      setTargetRow(null);
       resetSearch(true);
       // Clear the UI scope before resetting the page, otherwise the reset would be persisted
       // against the document we are leaving.
@@ -710,7 +672,7 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       resetRowFilters,
       resetSearch,
       restoreRowFilters,
-      selectCell,
+      clearSelection,
       setActiveColumn,
       setSiderWidth,
     ],
@@ -788,9 +750,7 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       setShowOnlySelected(false);
       setActiveColumn(null);
       clearPin();
-      setInspected(null);
-      selectCell(null);
-      setTargetRow(null);
+      clearSelection();
       resetSearch(true);
       resetPage();
       setPage(0);
@@ -800,7 +760,15 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       setSiderWidth(SIDER_DEFAULT);
       setCacheEpoch((value) => value + 1);
     });
-  }, [clearPin, resetCaches, resetPage, resetSearch, selectCell, setActiveColumn, setSiderWidth]);
+  }, [
+    clearPin,
+    clearSelection,
+    resetCaches,
+    resetPage,
+    resetSearch,
+    setActiveColumn,
+    setSiderWidth,
+  ]);
 
   const jumpToRow = useCallback(
     (warnWhenEmpty = true) => {
@@ -822,18 +790,8 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       goToPage(session.rowToPage(row));
       setTargetRow(row);
     },
-    [rowJump, clearRowFilters, goToPage, message],
+    [rowJump, clearRowFilters, goToPage, message, setTargetRow],
   );
-
-  // Bring the jumped-to row into view once its page has rendered; without this the right page
-  // loads but the target row can sit below the fold and the user hunts for it. With a virtual
-  // table the row may not be in the DOM at all, so the scroller is asked instead of the DOM.
-  useEffect(() => {
-    if (targetRow == null) return;
-    const index = rowNumbers.indexOf(targetRow);
-    if (index < 0) return;
-    tableRef.current?.scrollTo({ index });
-  }, [targetRow, page, rowNumbers]);
 
   const rowRange = useMemo(() => {
     if (!fileInfo) return "";
@@ -843,164 +801,6 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     // What is on screen, which during a page load is still the previous page.
     return formatRowRange(loadedStart, pageSize, fileInfo.rowCount);
   }, [fileInfo, loadedStart, pageSize]);
-
-  /**
-   * Move the cursor *and* show the cell in the bottom bar. A focus ring the inspector disagrees
-   * with is worse than no ring at all, and two of the cursor's entry points (the first arrow of a
-   * cold start, and the row restored after a keyboard page turn) used to skip the inspector.
-   */
-  const revealCursor = useCallback(
-    (next: CellCursor | null) => {
-      selectCell(next);
-      if (!next) return;
-      const column = fileInfo?.columns[next.col];
-      const row = visiblePageRows[next.row];
-      const absolute = rowNumbers[next.row];
-      if (!column || !row || absolute === undefined) return;
-      setInspected({
-        row: absolute,
-        column: column.name,
-        value: row[column.name],
-      });
-    },
-    [selectCell, fileInfo, visiblePageRows, rowNumbers],
-  );
-
-  /**
-   * Grid keyboard cursor: arrows move, Home/End jump to first/last column, Enter inspects,
-   * Escape dismisses. The cells themselves are spans, so without this the table is
-   * mouse-only — the JSONL viewer ships a full keyboard model and the grid should too.
-   */
-  const handleTableKeyDown = useCallback(
-    (event: React.KeyboardEvent) => {
-      if (!fileInfo) return;
-      // React.KeyboardEvent.target is EventTarget; in DOM it's always an Element
-      const target = event.target;
-      if (!(target instanceof HTMLElement)) return;
-      if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable) {
-        return;
-      }
-      const pageCount = displayedPageCount;
-      const visibleRows = Math.max(1, Math.floor(tableBodyHeight / ROW_HEIGHT));
-      const action = resolveParquetKey({
-        key: event.key,
-        ctrlKey: event.ctrlKey,
-        metaKey: event.metaKey,
-        cursor: cursorRef.current,
-        rows: rowNumbers.length,
-        cols: fileInfo.columns.length,
-        page: displayedPage,
-        pageCount,
-        visibleRows,
-        hasCopy: Boolean(inspected),
-      });
-      switch (action.type) {
-        case "escape":
-          selectCell(null);
-          setInspected(null);
-          tableWrapRef.current?.focus();
-          return;
-        case "inspect": {
-          const current = cursorRef.current;
-          const column = current ? fileInfo.columns[current.col] : undefined;
-          const row = current ? visiblePageRows[current.row] : undefined;
-          const absolute = current ? rowNumbers[current.row] : undefined;
-          if (current && row && column && absolute !== undefined) {
-            setInspected({
-              row: absolute,
-              column: column.name,
-              value: row[column.name],
-            });
-          }
-          return;
-        }
-        case "copy":
-          event.preventDefault();
-          copyValue(getFullText());
-          return;
-        case "turn": {
-          event.preventDefault();
-          if (action.page === displayedPage) return;
-          pendingCursor.current = { where: action.where, col: cursorRef.current?.col ?? 0 };
-          goToDisplayedPage(action.page);
-          return;
-        }
-        case "reveal": {
-          event.preventDefault();
-          revealCursor({ row: action.row, col: action.col });
-          const isMove = [
-            "ArrowDown",
-            "ArrowUp",
-            "ArrowLeft",
-            "ArrowRight",
-            "Home",
-            "End",
-          ].includes(event.key);
-          const nextColumn = fileInfo.columns[action.col];
-          const nextRow = visiblePageRows[action.row];
-          const absolute = rowNumbers[action.row];
-          if (isMove && nextColumn && nextRow && absolute !== undefined) {
-            setInspected({
-              row: absolute,
-              column: nextColumn.name,
-              value: nextRow[nextColumn.name],
-            });
-          }
-          return;
-        }
-        case "none":
-          return;
-      }
-    },
-    [
-      fileInfo,
-      displayedPage,
-      displayedPageCount,
-      rowNumbers,
-      visiblePageRows,
-      selectCell,
-      goToDisplayedPage,
-      tableBodyHeight,
-      revealCursor,
-      copyValue,
-      inspected,
-      getFullText,
-    ],
-  );
-
-  // A page turned from the keyboard has to put the cursor back: `goToPage` clears it, and the
-  // row it should land on ("last" = the previous page's final row) is only known once the new
-  // page's rows have arrived.
-  useEffect(() => {
-    const pending = pendingCursor.current;
-    // Both halves have to agree before the cursor is restored: applying it against the previous
-    // page's rows is what put "row 1" next to a value from row 251.
-    if (!pending || rowNumbers.length === 0 || loadedPage !== page) return;
-    pendingCursor.current = null;
-    revealCursor({ row: pending.where === "first" ? 0 : rowNumbers.length - 1, col: pending.col });
-  }, [rowNumbers, loadedPage, page, revealCursor]);
-
-  // Move real focus with the cursor. A focusable cell is what makes the roving tabindex
-  // work for assistive tech; the scroll keeps the focused cell in view. A virtual table may not
-  // have rendered the cell yet, so scroll the row into the window and retry the focus for a few
-  // frames instead of assuming it exists.
-  useEffect(() => {
-    if (!cursor) return;
-    tableRef.current?.scrollTo({ index: cursor.row });
-    const attempt = (tries: number): void => {
-      const cell = tableWrapRef.current?.querySelector<HTMLElement>(
-        `[data-cell="${cursor.row}:${cursor.col}"]`,
-      );
-      if (!cell && tries > 0) {
-        focusTimer.current = window.setTimeout(() => attempt(tries - 1), 16);
-        return;
-      }
-      cell?.focus({ preventScroll: true });
-      cell?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    };
-    attempt(3);
-    return () => window.clearTimeout(focusTimer.current);
-  }, [cursor, rowNumbers]);
 
   const tableColumns = useMemo<ColumnsType<TableRow>>(
     () =>
@@ -1169,9 +969,7 @@ function ParquetViewer({ dark }: { dark: boolean }) {
               onChange={changeRowFilters}
               onScopeChange={(next) => {
                 changeFilterScope(next);
-                setInspected(null);
-                selectCell(null);
-                setTargetRow(null);
+                clearSelection();
               }}
             />
           )}
