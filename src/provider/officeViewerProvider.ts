@@ -109,6 +109,8 @@ export class OfficeViewerProvider implements vscode.CustomReadonlyEditorProvider
       .on("parquetEmptyShareScan", (request) => parquet.emptyShareScan(request))
       .on("parquetSearch", (request) => parquet.search(request))
       .on("parquetSearchCancel", (request) => parquet.cancelSearch(request))
+      .on("parquetFilter", (request) => parquet.filter(request))
+      .on("parquetFilterCancel", (request) => parquet.cancelFilter(request))
       .on("mediaSave", (request) => this.mediaSaves.begin(request, handler))
       .on("mediaSaveChunk", (chunk) => this.mediaSaves.chunk(chunk, handler, uri))
       // The memo describes bytes. A write to the file invalidates every answer even if the

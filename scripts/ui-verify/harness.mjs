@@ -111,7 +111,7 @@ await build({
   tsconfig: join(repoRoot, "tsconfig.json"),
   logLevel: "silent",
 });
-const { searchFixture } = await import(
+const { searchFixture, filterFixture } = await import(
   pathToFileURL(join(searchHostDir, "parquet-search-host.mjs")).href
 );
 await rmSync(searchHostDir, { recursive: true, force: true });
@@ -740,7 +740,8 @@ function parquetStub(fixtures) {
 (function () {
   ${MEDIA_SAVE_STUB}
   window.__openExternalCalls = [];
-  const searches = new Map();
+      const searches = new Map();
+      const filterScans = new Map();
   const api = {
     postMessage(msg) {
       if (!msg) return;
@@ -795,6 +796,42 @@ function parquetStub(fixtures) {
         if (controller) {
           controller.abort();
           searches.delete(requestId);
+        }
+        return;
+      }
+      if (msg.type === 'parquetFilter') {
+        const requestId = msg.content && msg.content.requestId;
+        const controller = new AbortController();
+        filterScans.set(requestId, controller);
+        fetch('/host/parquet-filter', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            path: currentFile,
+            filters: msg.content && msg.content.filters,
+          }),
+          signal: controller.signal,
+        })
+          .then(function (reply) { return reply.json(); })
+          .then(function (data) {
+            if (!filterScans.has(requestId)) return;
+            filterScans.delete(requestId);
+            window.postMessage({ type: 'parquetFilterData', content: Object.assign({ requestId: requestId }, data) }, '*');
+          })
+          .catch(function (error) {
+            if (!filterScans.has(requestId)) return;
+            filterScans.delete(requestId);
+            if (String(error && error.name) === 'AbortError') return;
+            window.postMessage({ type: 'parquetFilterData', content: { requestId: requestId, rows: null, rowCount: 0, capped: false, cancelled: false, scanned: 0, error: String(error) } }, '*');
+          });
+        return;
+      }
+      if (msg.type === 'parquetFilterCancel') {
+        const requestId = msg.content && msg.content.requestId;
+        const controller = filterScans.get(requestId);
+        if (controller) {
+          controller.abort();
+          filterScans.delete(requestId);
         }
         return;
       }
@@ -1263,6 +1300,51 @@ export function startHarness(fixtures, port = 0) {
         } catch (error) {
           res.writeHead(500, addCrossOriginHeaders({ "content-type": "application/json" }));
           res.end(JSON.stringify({ rows: null, columns: [], error: String(error) }));
+        }
+      });
+      return;
+    }
+
+    // Whole-file filters use the same service as the extension host; only the transport is fake.
+    if (path === "/host/parquet-filter" && req.method === "POST") {
+      let raw = "";
+      req.on("data", (chunk) => {
+        raw += chunk;
+        if (raw.length > 100_000) req.destroy();
+      });
+      req.on("end", async () => {
+        try {
+          const body = JSON.parse(raw);
+          const file = fixtureByUrl.get(String(body.path ?? "").split("?")[0]);
+          res.writeHead(200, addCrossOriginHeaders({ "content-type": "application/json" }));
+          if (!file) {
+            res.end(
+              JSON.stringify({
+                rows: null,
+                rowCount: 0,
+                capped: false,
+                scanned: 0,
+                error: "unknown fixture",
+              }),
+            );
+            return;
+          }
+          res.end(
+            JSON.stringify(
+              await filterFixture(file, Array.isArray(body.filters) ? body.filters : []),
+            ),
+          );
+        } catch (error) {
+          res.writeHead(500, addCrossOriginHeaders({ "content-type": "application/json" }));
+          res.end(
+            JSON.stringify({
+              rows: null,
+              rowCount: 0,
+              capped: false,
+              scanned: 0,
+              error: String(error),
+            }),
+          );
         }
       });
       return;

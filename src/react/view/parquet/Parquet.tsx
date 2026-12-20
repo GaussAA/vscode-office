@@ -20,6 +20,7 @@ import type {
   ParquetProfilePayload,
 } from "@/common/parquetProfileTypes";
 import type { ParquetSearchData, ParquetSearchProgress } from "@/common/parquetSearchTypes";
+import type { ParquetFilterData } from "@/common/parquetFilterTypes";
 import { MAX_MEDIA_SAVE_BYTES, type MediaSaveResult } from "@/common/mediaSaveTypes";
 import type { MediaCandidate } from "./parquetMedia.ts";
 import { sendMediaSave } from "../../util/mediaSave";
@@ -216,6 +217,18 @@ function ParquetViewer({ dark }: { dark: boolean }) {
   const [reloadToken, setReloadToken] = useState(0);
   const [pageRows, setPageRows] = useState<Record<string, unknown>[]>([]);
   const [rowFilters, setRowFilters] = useState<ParquetColumnFilter[]>([]);
+  const [filterScope, setFilterScope] = useState<"page" | "file">("page");
+  const [fileFilter, setFileFilter] = useState<{
+    requestId: number;
+    loading: boolean;
+    rows: number[];
+    capped: boolean;
+    error: string | null;
+  }>({ requestId: 0, loading: false, rows: [], capped: false, error: null });
+  const filterRequest = useRef(new RequestGuard());
+  const pageRef = useRef(0);
+  const pageSizeRef = useRef(MIN_ROWS_PER_PAGE);
+  const goToPageRef = useRef<(next: number | ((current: number) => number)) => void>(() => {});
   const [filterFocus, setFilterFocus] = useState<{ column: string; nonce: number }>({
     column: "",
     nonce: 0,
@@ -425,7 +438,16 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     [selectCell],
   );
 
+  useEffect(() => {
+    pageRef.current = page;
+    pageSizeRef.current = pageSize;
+    goToPageRef.current = goToPage;
+  });
+
   const clearRowFilters = useCallback(() => {
+    const pending = filterRequest.current.cancel();
+    if (pending !== null) handler.emit("parquetFilterCancel", { requestId: pending });
+    setFileFilter({ requestId: 0, loading: false, rows: [], capped: false, error: null });
     setRowFilters((current) => (current.length === 0 ? current : []));
     if (documentKey) saveParquetUi(documentKey, { rowFilters: [] });
   }, [documentKey]);
@@ -436,6 +458,13 @@ function ParquetViewer({ dark }: { dark: boolean }) {
         next,
         fileInfo?.columns.map((column) => column.name),
       );
+      const pending = filterRequest.current.cancel();
+      if (pending !== null) handler.emit("parquetFilterCancel", { requestId: pending });
+      if (filterScope === "file" && normalized.length > 0) {
+        setFileFilter({ requestId: 0, loading: true, rows: [], capped: false, error: null });
+      } else {
+        setFileFilter({ requestId: 0, loading: false, rows: [], capped: false, error: null });
+      }
       setRowFilters(normalized);
       if (documentKey) saveParquetUi(documentKey, { rowFilters: normalized });
       setInspected(null);
@@ -443,7 +472,7 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       pendingCursor.current = null;
       setTargetRow(null);
     },
-    [documentKey, fileInfo, selectCell],
+    [documentKey, fileInfo, filterScope, selectCell],
   );
 
   const startColumnFilter = useCallback((columnName: string) => {
@@ -563,6 +592,43 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     });
   }, []);
 
+  useEffect(() => {
+    handler.on("parquetFilterData", (payload: ParquetFilterData | undefined) => {
+      if (!payload || !filterRequest.current.isCurrent(payload.requestId)) return;
+      filterRequest.current.settle(payload.requestId);
+      if (payload.cancelled) {
+        setFileFilter((current) =>
+          current.requestId === payload.requestId ? { ...current, loading: false } : current,
+        );
+        return;
+      }
+      if (payload.rows === null) {
+        setFileFilter({
+          requestId: payload.requestId,
+          loading: false,
+          rows: [],
+          capped: false,
+          error: payload.error ?? "Failed to filter rows",
+        });
+        return;
+      }
+      setFileFilter({
+        requestId: payload.requestId,
+        loading: false,
+        rows: payload.rows,
+        capped: payload.capped,
+        error: null,
+      });
+      if (payload.rows.length > 0) {
+        const size = Math.max(1, pageSizeRef.current);
+        const currentPage = Math.floor(pageRef.current / size);
+        if (!payload.rows.some((row) => Math.floor(row / size) === currentPage)) {
+          goToPageRef.current(Math.floor(payload.rows[0] / size));
+        }
+      }
+    });
+  }, []);
+
   const onPageLoadedRef = useRef<((start: number, loaded: number) => void) | undefined>(
     announcePage,
   );
@@ -617,6 +683,54 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     }));
   }, [visiblePageRows, rowNumbers, page]);
 
+  const fileFilterActive = filterScope === "file" && rowFilters.length > 0;
+  /** Original pages that contain at least one whole-file match, in row order. */
+  const matchedPages = useMemo(() => {
+    if (!fileFilterActive || fileFilter.rows.length === 0) return [];
+    const pages: { page: number; rows: number[] }[] = [];
+    for (const row of fileFilter.rows) {
+      const pageIndex = Math.floor(row / pageSize);
+      const last = pages[pages.length - 1];
+      if (last && last.page === pageIndex) last.rows.push(row);
+      else pages.push({ page: pageIndex, rows: [row] });
+    }
+    return pages;
+  }, [fileFilterActive, fileFilter.rows, pageSize]);
+  const currentMatchedPageIndex = matchedPages.findIndex((candidate) => candidate.page === page);
+  const displayedPage = fileFilterActive ? Math.max(0, currentMatchedPageIndex) : page;
+  const displayedPageCount = fileFilterActive ? Math.max(1, matchedPages.length) : totalPages;
+
+  const goToDisplayedPage = useCallback(
+    (next: number | ((current: number) => number)) => {
+      if (!fileFilterActive || matchedPages.length === 0) {
+        goToPage(next);
+        return;
+      }
+      const currentIndex = Math.max(
+        0,
+        matchedPages.findIndex((candidate) => candidate.page === page),
+      );
+      const resolved = typeof next === "function" ? next(currentIndex) : next;
+      const clamped = Math.max(0, Math.min(matchedPages.length - 1, resolved));
+      if (matchedPages[clamped].page !== page) goToPage(matchedPages[clamped].page);
+    },
+    [fileFilterActive, matchedPages, page, goToPage],
+  );
+
+  // Whole-file scans are host work. A newer filter/scope cancels the previous scan; a reply
+  // that no longer matches the guard is ignored. The current page stays page-filtered while
+  // the scan runs, so typing never leaves the table blank.
+  useEffect(() => {
+    const guard = filterRequest.current;
+    if (!fileFilterActive || !fileInfo) return;
+    const requestId = guard.issue();
+    handler.emit("parquetFilter", { requestId, filters: rowFilters });
+    return () => {
+      const pending = guard.cancel();
+      if (pending !== null) handler.emit("parquetFilterCancel", { requestId: pending });
+    };
+  }, [fileFilterActive, rowFilters, fileInfo]);
+
   const loadParquet = useCallback(
     async (payload: ParquetOpenPayload) => {
       if (payload.clearCache) {
@@ -665,6 +779,9 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       setDocumentKey(undefined);
       setFieldFilter("");
       setRowFilters([]);
+      filterRequest.current.cancel();
+      setFilterScope("page");
+      setFileFilter({ requestId: 0, loading: false, rows: [], capped: false, error: null });
       setFilterFocus({ column: "", nonce: 0 });
       setPage(0);
       setDetailHeight(DETAIL_HEIGHT_DEFAULT);
@@ -1119,7 +1236,7 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable) {
         return;
       }
-      const pageCount = totalPages;
+      const pageCount = displayedPageCount;
       const visibleRows = Math.max(1, Math.floor(tableBodyHeight / ROW_HEIGHT));
       const action = resolveParquetKey({
         key: event.key,
@@ -1128,7 +1245,7 @@ function ParquetViewer({ dark }: { dark: boolean }) {
         cursor: cursorRef.current,
         rows: rowNumbers.length,
         cols: fileInfo.columns.length,
-        page,
+        page: displayedPage,
         pageCount,
         visibleRows,
         hasCopy: Boolean(inspected),
@@ -1159,9 +1276,9 @@ function ParquetViewer({ dark }: { dark: boolean }) {
           return;
         case "turn": {
           event.preventDefault();
-          if (action.page === page) return;
+          if (action.page === displayedPage) return;
           pendingCursor.current = { where: action.where, col: cursorRef.current?.col ?? 0 };
-          goToPage(action.page);
+          goToDisplayedPage(action.page);
           return;
         }
         case "reveal": {
@@ -1193,12 +1310,12 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     },
     [
       fileInfo,
-      page,
-      totalPages,
+      displayedPage,
+      displayedPageCount,
       rowNumbers,
       visiblePageRows,
       selectCell,
-      goToPage,
+      goToDisplayedPage,
       tableBodyHeight,
       revealCursor,
       copyValue,
@@ -1389,11 +1506,36 @@ function ParquetViewer({ dark }: { dark: boolean }) {
               key={`${documentKey ?? "pending"}-${filterFocus.nonce}`}
               columns={fileInfo.columns}
               filters={rowFilters}
+              scope={filterScope}
+              scanning={fileFilterActive && fileFilter.loading}
+              fileCount={
+                fileFilterActive &&
+                !fileFilter.loading &&
+                !fileFilter.error &&
+                fileFilter.requestId > 0
+                  ? fileFilter.rows.length
+                  : null
+              }
+              fileCapped={fileFilter.capped}
+              fileError={fileFilter.error}
               initialColumn={filterFocus.column || undefined}
               autoFocus={filterFocus.nonce > 0}
               shownRows={visiblePageRows.length}
               totalRows={pageRows.length}
               onChange={changeRowFilters}
+              onScopeChange={(next) => {
+                const pending = filterRequest.current.cancel();
+                if (pending !== null) handler.emit("parquetFilterCancel", { requestId: pending });
+                setFileFilter(
+                  next === "file" && rowFilters.length > 0
+                    ? { requestId: 0, loading: true, rows: [], capped: false, error: null }
+                    : { requestId: 0, loading: false, rows: [], capped: false, error: null },
+                );
+                setFilterScope(next);
+                setInspected(null);
+                selectCell(null);
+                setTargetRow(null);
+              }}
             />
           )}
           <div className="parquet-viewer__content">
@@ -1454,7 +1596,13 @@ function ParquetViewer({ dark }: { dark: boolean }) {
                 pageSize={pageSize}
                 loadedStart={loadedStart}
                 rowNumbers={rowNumbers}
-                filteredEmpty={rowFilters.length > 0 && !pageLoading && tableRows.length === 0}
+                filteredEmpty={
+                  rowFilters.length > 0 &&
+                  !pageLoading &&
+                  !(fileFilterActive && fileFilter.loading) &&
+                  tableRows.length === 0
+                }
+                filteredEmptyText={fileFilterActive ? $t("parquet.filterFileNoMatch") : undefined}
                 tableBodyHeight={tableBodyHeight}
                 tableRows={tableRows}
                 tableColumns={tableColumns}
@@ -1508,14 +1656,14 @@ function ParquetViewer({ dark }: { dark: boolean }) {
             />
             <ParquetPager
               fileInfo={fileInfo}
-              page={page}
-              totalPages={totalPages}
+              page={displayedPage}
+              totalPages={displayedPageCount}
               rowRange={rowRange}
               pageLoading={pageLoading}
               rowJump={rowJump}
               onRowJump={setRowJump}
               onJump={() => jumpToRow()}
-              onGoToPage={goToPage}
+              onGoToPage={goToDisplayedPage}
             />
           </footer>
         </>

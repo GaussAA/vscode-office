@@ -1798,4 +1798,142 @@ export default [
       return `row decoding runs in ${decodeWorker}`;
     },
   },
+  {
+    name: "parquet-whole-file-filter",
+    async run({ page, base }) {
+      await openParquet(page, base, "?mixed=1");
+      const size = await pageSize(page);
+      expect(size > 2, `page size is ${size}`);
+      const originalPages = Math.ceil(300 / size);
+      const expectedMatches = 12; // service-a-0, -26, ... -286
+      const expectedPages = new Set(
+        Array.from({ length: expectedMatches }, (_, index) => Math.floor((index * 26) / size)),
+      ).size;
+
+      await page.evaluate(
+        `document.querySelector('[data-filter-scope="file"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
+      );
+      expect(
+        await page.waitFor(
+          `document.querySelector('[data-filter-scope="file"]')?.getAttribute('aria-pressed') === 'true'`,
+          2000,
+        ),
+        "whole-file scope did not activate",
+      );
+      await page.evaluate(`(() => {
+        const select = document.querySelector('.parquet-viewer__filter-column');
+        select.value = 'name';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        const input = document.querySelector('.parquet-viewer__filter-input');
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(input, 'service-a-');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      await page.sleep(60);
+      await page.evaluate(`document.querySelector('.parquet-viewer__filter-add')?.click()`);
+      const scanned = await page.waitFor(
+        `/12 matching rows in the whole file/.test(document.querySelector('.parquet-viewer__filter-summary')?.innerText ?? '')
+          && document.querySelector('.parquet-viewer__pager-page')?.innerText === 'Page 1 of ${expectedPages}'`,
+        8000,
+      );
+      expect(scanned, "whole-file scan did not report the matches and filtered paging");
+      const firstPage = json(
+        await page.evaluate(`JSON.stringify((() => {
+          const rows = [...document.querySelectorAll('.parquet-table .ant-table-row')];
+          return {
+            rows: rows.length,
+            indexes: rows.map((row) => row.children[0]?.innerText ?? null),
+            names: rows.map((row) => row.children[2]?.innerText ?? null),
+            summary: document.querySelector('.parquet-viewer__filter-summary')?.innerText ?? null,
+          };
+        })())`),
+      );
+      expect(firstPage.rows > 0, "whole-file filter rendered no rows on the first matching page");
+      expect(firstPage.indexes[0] === "1", `first matching row is ${firstPage.indexes[0]}`);
+      expect(firstPage.names[0] === "service-a-0", `first matching name is ${firstPage.names[0]}`);
+      expect(
+        firstPage.names.every((name) => /^service-a-\d+$/.test(name ?? "")),
+        `first matching page contains non-matching rows: ${JSON.stringify(firstPage.names)}`,
+      );
+      expect(
+        new RegExp(`Showing ${firstPage.rows} of \\d+ rows on this page`).test(
+          firstPage.summary ?? "",
+        ),
+        `page-local count missing from whole-file summary: ${firstPage.summary}`,
+      );
+
+      await clickNextPage(page);
+      expect(
+        await page.waitFor(
+          `document.querySelector('.parquet-viewer__pager-page')?.innerText === 'Page 2 of ${expectedPages}'`,
+          4000,
+        ),
+        "next filtered page did not advance to page 2",
+      );
+      const secondPage = json(
+        await page.evaluate(`JSON.stringify((() => {
+          const rows = [...document.querySelectorAll('.parquet-table .ant-table-row')];
+          return {
+            rows: rows.length,
+            indexes: rows.map((row) => Number(row.children[0]?.innerText ?? 0)),
+            names: rows.map((row) => row.children[2]?.innerText ?? null),
+          };
+        })())`),
+      );
+      expect(secondPage.rows > 0, "second filtered page has no rows");
+      expect(
+        secondPage.indexes.every((index) => index > size),
+        `second filtered page did not jump past the first original page: ${JSON.stringify(secondPage.indexes)}`,
+      );
+      expect(
+        secondPage.names.every((name) => /^service-a-\d+$/.test(name ?? "")),
+        `second matching page contains non-matching rows: ${JSON.stringify(secondPage.names)}`,
+      );
+
+      await page.evaluate(
+        `document.querySelector('.parquet-viewer__filter-chip-remove')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
+      );
+      expect(
+        await page.waitFor(
+          `document.querySelectorAll('.parquet-viewer__filter-chip').length === 0`,
+          2000,
+        ),
+        "filter chip did not clear before zero-match check",
+      );
+      await page.evaluate(`(() => {
+        const input = document.querySelector('.parquet-viewer__filter-input');
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(input, 'service-zzz');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      await page.sleep(60);
+      await page.evaluate(`document.querySelector('.parquet-viewer__filter-add')?.click()`);
+      expect(
+        await page.waitFor(
+          `/0 matching rows in the whole file/.test(document.querySelector('.parquet-viewer__filter-summary')?.innerText ?? '')
+            && /No rows in the file match the filters\./.test(document.querySelector('.parquet-viewer__no-rows--filtered')?.innerText ?? '')`,
+          8000,
+        ),
+        "whole-file zero-match state did not render",
+      );
+      expect(
+        (await page.evaluate(
+          `document.querySelectorAll('.parquet-table .ant-table-row').length`,
+        )) === 0,
+        "whole-file zero-match still rendered rows",
+      );
+
+      await page.evaluate(
+        `document.querySelector('[data-filter-scope="page"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
+      );
+      expect(
+        await page.waitFor(
+          `document.querySelector('.parquet-viewer__pager-page')?.innerText === 'Page ${Math.floor(26 / size) + 1} of ${originalPages}'`,
+          3000,
+        ),
+        "switching back to page scope did not restore original paging",
+      );
+      return `whole-file filter found ${expectedMatches} rows across ${expectedPages} pages, paged by original matching pages, then restored ${originalPages}-page scope`;
+    },
+  },
 ];

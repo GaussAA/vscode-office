@@ -69,7 +69,7 @@ const DEFAULT_MAX_ROWS = PARQUET_SEARCH_MAX_ROWS;
  * a multi-megabyte readme, nothing else. A BYTE_ARRAY that hyparquet decoded as a string is
  * the one case where the formatter changes the text (to a hex preview), so keep the call there.
  */
-function cellSearchText(value: unknown, type: string): string {
+export function cellSearchText(value: unknown, type: string): string {
   return typeof value === "string" && !isBinaryType(type) ? value : formatCellValue(value, type);
 }
 

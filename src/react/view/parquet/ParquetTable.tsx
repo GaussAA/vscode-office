@@ -19,6 +19,8 @@ interface ParquetTableProps {
   rowNumbers: number[];
   /** Filters are active on a loaded page and kept every row hidden. */
   filteredEmpty: boolean;
+  /** Message for the filtered-empty state; defaults to the page-local wording. */
+  filteredEmptyText?: string;
   tableBodyHeight: number;
   tableRows: TableRow[];
   tableColumns: ColumnsType<TableRow>;
@@ -44,6 +46,7 @@ export default function ParquetTable({
   loadedStart,
   rowNumbers,
   filteredEmpty,
+  filteredEmptyText,
   tableBodyHeight,
   tableRows,
   tableColumns,
@@ -63,7 +66,7 @@ export default function ParquetTable({
       ) : filteredEmpty ? (
         <div className="parquet-viewer__no-rows parquet-viewer__no-rows--filtered">
           <span className="codicon codicon-filter" />
-          <span>{$t("parquet.filterNoMatch")}</span>
+          <span>{filteredEmptyText ?? $t("parquet.filterNoMatch")}</span>
         </div>
       ) : (
         <div

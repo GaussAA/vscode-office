@@ -22,12 +22,21 @@ import type {
   ParquetSearchRequest,
 } from "../common/parquetSearchTypes";
 import { PARQUET_SEARCH_MAX_ROWS } from "../common/parquetSearchTypes";
+import type {
+  ParquetFilterCancel,
+  ParquetFilterData,
+  ParquetFilterProgress,
+  ParquetFilterRequest,
+} from "../common/parquetFilterTypes";
+import { PARQUET_FILTER_MAX_MATCHES } from "../common/parquetFilterTypes";
+import { normalizeParquetFilters } from "../common/parquetFilter";
 import { emptyShareOf } from "../common/parquetProfileTypes";
 import type { ByteSource } from "../common/byteSource";
 import { asyncBufferFrom } from "../common/parquetSchema";
 import { openParquetFile } from "../common/parquetReader";
 import { readParquetProfile, scanEmptyShares, scanParquetColumn } from "../service/parquetProfile";
 import { searchParquetValues } from "../service/parquetSearch";
+import { filterParquetValues } from "../service/parquetFilter";
 import {
   parquetScanCache,
   type ParquetScanCache,
@@ -64,6 +73,7 @@ export function createParquetHandlers(context: ParquetHandlerContext) {
   const cache = context.cache ?? parquetScanCache;
   let activeEmptyScan: AbortController | null = null;
   let activeSearch: { requestId: number; cancelled: boolean } | null = null;
+  let activeFilter: { requestId: number; cancelled: boolean } | null = null;
   /**
    * The last few finished searches, keyed by normalized query + scanned columns.
    *
@@ -76,6 +86,11 @@ export function createParquetHandlers(context: ParquetHandlerContext) {
     Pick<ParquetSearchData, "rows" | "columns" | "rowCount" | "capped" | "scanned">
   >();
   const SEARCH_CACHE_QUERIES = 3;
+  /** Whole-file filter results, keyed by normalized column/operator/query. */
+  const filterCache = new Map<
+    string,
+    Pick<ParquetFilterData, "rows" | "rowCount" | "capped" | "scanned">
+  >();
   let disposed = false;
   const emit = (type: string, payload: unknown) => {
     // A reply after the webview is gone has no receiver; the old viewer's scan must not keep
@@ -316,10 +331,128 @@ export function createParquetHandlers(context: ParquetHandlerContext) {
       if (activeSearch?.requestId === request.requestId) activeSearch.cancelled = true;
     },
 
+    /**
+     * Whole-file filter: scan only the filtered columns, intersect row indexes, and return
+     * the matches in row order. One scan at a time; a newer request cancels the previous one.
+     */
+    async filter(request?: Partial<ParquetFilterRequest>) {
+      if (typeof request?.requestId !== "number" || !Array.isArray(request.filters)) return;
+      const { requestId } = request;
+      if (activeFilter) activeFilter.cancelled = true;
+      const token = { requestId, cancelled: false };
+      activeFilter = token;
+      const filters = normalizeParquetFilters(request.filters);
+      if (filters.length === 0) {
+        emit("parquetFilterData", {
+          requestId,
+          rows: [],
+          rowCount: 0,
+          capped: false,
+          cancelled: false,
+          scanned: 0,
+        });
+        if (activeFilter === token) activeFilter = null;
+        return;
+      }
+      const key = JSON.stringify(filters);
+      const cached = filterCache.get(key);
+      if (cached) {
+        filterCache.delete(key);
+        filterCache.set(key, cached);
+        emit("parquetFilterData", { requestId, ...cached, cancelled: false });
+        if (activeFilter === token) activeFilter = null;
+        return;
+      }
+
+      let payload: ParquetFilterData;
+      try {
+        payload = await withSource(context, async (source) => {
+          if (token.cancelled || disposed) {
+            return {
+              requestId,
+              rows: [],
+              rowCount: 0,
+              capped: false,
+              cancelled: true,
+              scanned: 0,
+            };
+          }
+          const info = await openParquetFile(asyncBufferFrom(source), {
+            initialFetchSize: 8,
+          });
+          const result = await filterParquetValues(info, filters, {
+            maxRows: PARQUET_FILTER_MAX_MATCHES,
+            isCancelled: () => token.cancelled || disposed,
+            onProgress: (scanned, matches) => {
+              if (token.cancelled || disposed) return;
+              const progress: ParquetFilterProgress = {
+                requestId,
+                scanned,
+                total: info.rowCount,
+                matches,
+              };
+              emit("parquetFilterProgress", progress);
+            },
+          });
+          if (token.cancelled || disposed) {
+            return {
+              requestId,
+              rows: [],
+              rowCount: info.rowCount,
+              capped: false,
+              cancelled: true,
+              scanned: 0,
+            };
+          }
+          return {
+            requestId,
+            rows: result.rows,
+            rowCount: info.rowCount,
+            capped: result.capped,
+            cancelled: result.cancelled,
+            scanned: result.scanned,
+          };
+        });
+        if (!payload.cancelled && !disposed) {
+          filterCache.set(key, {
+            rows: payload.rows,
+            rowCount: payload.rowCount,
+            capped: payload.capped,
+            scanned: payload.scanned,
+          });
+          while (filterCache.size > SEARCH_CACHE_QUERIES) {
+            const oldest = filterCache.keys().next().value;
+            if (oldest === undefined) break;
+            filterCache.delete(oldest);
+          }
+        }
+      } catch (error) {
+        payload = {
+          requestId,
+          rows: null,
+          rowCount: 0,
+          capped: false,
+          cancelled: false,
+          scanned: 0,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      } finally {
+        if (activeFilter === token) activeFilter = null;
+      }
+      emit("parquetFilterData", payload);
+    },
+
+    cancelFilter(request?: Partial<ParquetFilterCancel>) {
+      if (typeof request?.requestId !== "number") return;
+      if (activeFilter?.requestId === request.requestId) activeFilter.cancelled = true;
+    },
+
     /** Clear cache: the answers describe bytes that may have changed on disk. */
     clearSearchCache() {
       if (activeSearch) activeSearch.cancelled = true;
       searchCache.clear();
+      if (activeFilter) activeFilter.cancelled = true;
+      filterCache.clear();
     },
 
     /** The webview is gone: stop a batch scan instead of letting it read to the row cap. */
@@ -329,7 +462,10 @@ export function createParquetHandlers(context: ParquetHandlerContext) {
       activeEmptyScan = null;
       if (activeSearch) activeSearch.cancelled = true;
       activeSearch = null;
+      if (activeFilter) activeFilter.cancelled = true;
+      activeFilter = null;
       searchCache.clear();
+      filterCache.clear();
     },
   };
 }
