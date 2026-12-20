@@ -15,6 +15,10 @@ interface ParquetTableProps {
   cursor: CellCursor | null;
   pageSize: number;
   loadedStart: number;
+  /** Absolute file row number for each displayed row. */
+  rowNumbers: number[];
+  /** Filters are active on a loaded page and kept every row hidden. */
+  filteredEmpty: boolean;
   tableBodyHeight: number;
   tableRows: TableRow[];
   tableColumns: ColumnsType<TableRow>;
@@ -38,6 +42,8 @@ export default function ParquetTable({
   cursor,
   pageSize,
   loadedStart,
+  rowNumbers,
+  filteredEmpty,
   tableBodyHeight,
   tableRows,
   tableColumns,
@@ -53,6 +59,11 @@ export default function ParquetTable({
         <div className="parquet-viewer__no-rows">
           <span className="codicon codicon-table" />
           <span>{$t("parquet.noRows")}</span>
+        </div>
+      ) : filteredEmpty ? (
+        <div className="parquet-viewer__no-rows parquet-viewer__no-rows--filtered">
+          <span className="codicon codicon-filter" />
+          <span>{$t("parquet.filterNoMatch")}</span>
         </div>
       ) : (
         <div
@@ -93,7 +104,7 @@ export default function ParquetTable({
                 y: tableBodyHeight,
               }}
               rowClassName={(_row, index) => {
-                const absolute = loadedStart + index;
+                const absolute = rowNumbers[index] ?? 0;
                 const classes: string[] = [];
                 if (index % 2 === 1) classes.push("parquet-viewer__row--alt");
                 if (matchRows.has(absolute)) classes.push("parquet-viewer__row--match");
@@ -105,7 +116,7 @@ export default function ParquetTable({
               // row, not the index within the rendered window.
               onRow={(_row, index) => ({
                 role: "row",
-                "aria-rowindex": loadedStart + (index ?? 0) + 1,
+                "aria-rowindex": (rowNumbers[index ?? 0] ?? 0) + 1,
               })}
               components={{
                 table: PresentationTable,

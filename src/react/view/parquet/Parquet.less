@@ -207,6 +207,130 @@ body:has(.parquet-app) {
   background: var(--pv-surface);
 }
 
+.parquet-viewer__filterbar {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 16px;
+  background: var(--pv-surface);
+  color: var(--pv-muted);
+  font-size: 11px;
+}
+
+.parquet-viewer__filter-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.parquet-viewer__filter-column,
+.parquet-viewer__filter-operator,
+.parquet-viewer__filter-input {
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--pv-radius-sm);
+  outline: none;
+  background: var(--pv-control);
+  color: var(--pv-fg);
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.parquet-viewer__filter-column {
+  max-width: 160px;
+  cursor: pointer;
+}
+
+.parquet-viewer__filter-operator {
+  max-width: 140px;
+  cursor: pointer;
+}
+
+.parquet-viewer__filter-input {
+  width: 150px;
+}
+
+.parquet-viewer__filter-input::placeholder {
+  color: var(--pv-muted);
+}
+
+.parquet-viewer__filter-column:focus-visible,
+.parquet-viewer__filter-operator:focus-visible,
+.parquet-viewer__filter-input:focus-visible,
+.parquet-viewer__filter-add:focus-visible,
+.parquet-viewer__filter-clear:focus-visible,
+.parquet-viewer__filter-chip-remove:focus-visible {
+  outline: 1px solid var(--pv-focus);
+  outline-offset: 1px;
+}
+
+.parquet-viewer__filter-add,
+.parquet-viewer__filter-clear {
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--pv-radius-sm);
+  background: var(--pv-control);
+  color: var(--pv-fg);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.parquet-viewer__filter-add:hover,
+.parquet-viewer__filter-clear:hover,
+.parquet-viewer__filter-chip-remove:hover {
+  background: var(--pv-control-hover);
+}
+
+.parquet-viewer__filter-add:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.parquet-viewer__filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 260px;
+  height: 26px;
+  padding: 0 4px 0 8px;
+  border-radius: 999px;
+  background: var(--pv-control);
+  color: var(--pv-fg);
+}
+
+.parquet-viewer__filter-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.parquet-viewer__filter-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--pv-muted);
+  cursor: pointer;
+}
+
+.parquet-viewer__filter-count {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
 .parquet-viewer__search {
   display: flex;
   align-items: center;
@@ -990,8 +1114,50 @@ body:has(.parquet-app) {
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    width: 100%;
     min-width: 0;
     max-width: 100%;
+  }
+
+  .parquet-viewer__column-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .parquet-viewer__header-filter {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 20px;
+    height: 20px;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--pv-muted);
+    opacity: 0.65;
+    cursor: pointer;
+  }
+
+  .parquet-viewer__header-filter:hover,
+  .parquet-viewer__header-filter:focus-visible {
+    opacity: 1;
+    background: var(--pv-control-hover);
+    color: var(--pv-fg);
+  }
+
+  .parquet-viewer__header-filter--active {
+    opacity: 1;
+    color: var(--pv-hit-edge);
+  }
+
+  .parquet-viewer__header-filter:focus-visible {
+    outline: 1px solid var(--pv-focus);
+    outline-offset: 1px;
   }
 
   .parquet-viewer__pin-indicator {

@@ -7,11 +7,14 @@ import type { ParquetFileInfo } from "@/common/parquetReader";
 
 export interface ParquetColumnsOptions {
   fileInfo: ParquetFileInfo | null;
-  loadedStart: number;
+  /** Absolute file row number for each displayed row (parallel to the rendered rows). */
+  rowNumbers: number[];
   query: string;
   activeColumn: number | null;
   /** Columns with at least one hit in the current search; tinted while the search stands. */
   matchedColumns: ReadonlySet<number>;
+  /** Column names with an active page-local filter. */
+  filteredColumns: ReadonlySet<string>;
   /** The schema-pinned column and the edge it sticks to, if it has left the viewport. */
   pinnedColumn: number | null;
   pinSide: "start" | "end" | null;
@@ -23,6 +26,7 @@ export interface ParquetColumnsOptions {
   onInspect: (selection: { row: number; column: string; value: unknown }) => void;
   onResizeColumn: (name: string, width: number) => void;
   onResetColumn: (name: string) => void;
+  onStartFilter: (columnName: string) => void;
 }
 
 /**
@@ -32,10 +36,11 @@ export interface ParquetColumnsOptions {
  */
 export function buildParquetColumns({
   fileInfo,
-  loadedStart,
+  rowNumbers,
   query,
   activeColumn,
   matchedColumns,
+  filteredColumns,
   pinnedColumn,
   pinSide,
   visibleColumns,
@@ -45,6 +50,7 @@ export function buildParquetColumns({
   onInspect,
   onResizeColumn,
   onResetColumn,
+  onStartFilter,
 }: ParquetColumnsOptions): ColumnsType<TableRow> {
   if (!fileInfo) return [];
   const columns: ColumnsType<TableRow> = [
@@ -59,7 +65,7 @@ export function buildParquetColumns({
       className: "parquet-viewer__index-cell",
       onCell: () => ({ role: "rowheader", "aria-colindex": 1 }),
       onHeaderCell: () => ({ role: "columnheader", "aria-colindex": 1 }),
-      render: (_value, _row, index) => loadedStart + index + 1,
+      render: (_value, _row, index) => (rowNumbers[index] ?? 0) + 1,
     },
   ];
   visibleColumns.forEach((position, order) => {
@@ -67,6 +73,7 @@ export function buildParquetColumns({
     if (!column) return;
     const active = activeColumn === position;
     const hit = matchedColumns.has(position);
+    const filtered = filteredColumns.has(column.name);
     const pinned = pinnedColumn === position && pinSide !== null;
     const classes = [
       active ? "parquet-viewer__column--active" : "",
@@ -78,14 +85,16 @@ export function buildParquetColumns({
     columns.push({
       title: (
         <span className="parquet-viewer__column-title">
-          {hit ? (
-            <span className="parquet-viewer__hit-title">
-              {column.name}
-              <span className="parquet-viewer__hit-dot" aria-hidden="true" />
-            </span>
-          ) : (
-            column.name
-          )}
+          <span className="parquet-viewer__column-name">
+            {hit ? (
+              <span className="parquet-viewer__hit-title">
+                {column.name}
+                <span className="parquet-viewer__hit-dot" aria-hidden="true" />
+              </span>
+            ) : (
+              column.name
+            )}
+          </span>
           {pinned && (
             <span
               className="codicon codicon-pin parquet-viewer__pin-indicator"
@@ -93,6 +102,20 @@ export function buildParquetColumns({
               aria-label={$t("parquet.pinnedColumn")}
             />
           )}
+          <button
+            type="button"
+            className={`parquet-viewer__header-filter${
+              filtered ? " parquet-viewer__header-filter--active" : ""
+            }`}
+            title={$t("parquet.pageFilter")}
+            aria-label={`${$t("parquet.pageFilter")}: ${column.name}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onStartFilter(column.name);
+            }}
+          >
+            <span className="codicon codicon-filter" aria-hidden="true" />
+          </button>
         </span>
       ),
       dataIndex: column.name,
@@ -120,7 +143,7 @@ export function buildParquetColumns({
         "data-col-position": position,
       }),
       render: (value: unknown, _row, index) => {
-        const rowIndex = loadedStart + index;
+        const rowIndex = rowNumbers[index] ?? 0;
         return (
           <ParquetCell
             value={value}

@@ -62,6 +62,7 @@ import ParquetSchema from "./ParquetSchema.tsx";
 import ParquetColumnPanel from "./ParquetColumnPanel.tsx";
 import ParquetInspector from "./ParquetInspector.tsx";
 import ParquetDetailPanel from "./ParquetDetailPanel.tsx";
+import ParquetFilterBar from "./ParquetFilterBar.tsx";
 import ParquetGuard from "./ParquetGuard.tsx";
 import ParquetErrorPane from "./ParquetErrorPane.tsx";
 import { useParquetInspection } from "./useParquetInspection.ts";
@@ -69,6 +70,11 @@ import { useParquetColumnLayout } from "./useParquetColumnLayout.ts";
 import { useParquetSiderResize } from "./useParquetSiderResize.ts";
 import { useParquetColumnFocus } from "./useParquetColumnFocus.ts";
 import { createParquetRowsReader, type ParquetRowsReader } from "./parquetWorkerClient.ts";
+import {
+  filterParquetPage,
+  normalizeParquetFilters,
+  type ParquetColumnFilter,
+} from "./parquetPageFilter";
 
 /** Bound one batch request; a schema with hundreds of structured columns scans in clicks. */
 const STRUCTURED_SCAN_BATCH = 32;
@@ -209,6 +215,11 @@ function ParquetViewer({ dark }: { dark: boolean }) {
   /** Bumped when the page size changes, so the page loader runs against the new slicing. */
   const [reloadToken, setReloadToken] = useState(0);
   const [pageRows, setPageRows] = useState<Record<string, unknown>[]>([]);
+  const [rowFilters, setRowFilters] = useState<ParquetColumnFilter[]>([]);
+  const [filterFocus, setFilterFocus] = useState<{ column: string; nonce: number }>({
+    column: "",
+    nonce: 0,
+  });
   const [loadedPage, setLoadedPage] = useState(0);
   const [loadedStart, setLoadedStart] = useState(0);
   const [pageLoading, setPageLoading] = useState(false);
@@ -414,6 +425,41 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     [selectCell],
   );
 
+  const clearRowFilters = useCallback(() => {
+    setRowFilters((current) => (current.length === 0 ? current : []));
+    if (documentKey) saveParquetUi(documentKey, { rowFilters: [] });
+  }, [documentKey]);
+
+  const changeRowFilters = useCallback(
+    (next: ParquetColumnFilter[]) => {
+      const normalized = normalizeParquetFilters(
+        next,
+        fileInfo?.columns.map((column) => column.name),
+      );
+      setRowFilters(normalized);
+      if (documentKey) saveParquetUi(documentKey, { rowFilters: normalized });
+      setInspected(null);
+      selectCell(null);
+      pendingCursor.current = null;
+      setTargetRow(null);
+    },
+    [documentKey, fileInfo, selectCell],
+  );
+
+  const startColumnFilter = useCallback((columnName: string) => {
+    setFilterFocus((current) => ({ column: columnName, nonce: current.nonce + 1 }));
+  }, []);
+
+  // Search jumps and explicit row jumps must land on the requested file row, so they clear
+  // the page-local filter; ordinary page turns keep it (ADR-0040).
+  const searchGoToPage = useCallback(
+    (next: number | ((current: number) => number)) => {
+      clearRowFilters();
+      goToPage(next);
+    },
+    [clearRowFilters, goToPage],
+  );
+
   const requestSearch = useCallback(
     (request: { requestId: number; query: string; columns?: number[] }) => {
       handler.emit("parquetSearch", request);
@@ -464,7 +510,7 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     fileInfoRef,
     sessionRef,
     page,
-    goToPage,
+    goToPage: searchGoToPage,
     focusColumn,
     onError: setError,
     scope: searchScope,
@@ -551,12 +597,25 @@ function ParquetViewer({ dark }: { dark: boolean }) {
 
   useEffect(() => () => window.clearTimeout(copyTimer.current), []);
 
+  const filteredPage = useMemo(
+    () => filterParquetPage(pageRows, fileInfo?.columns ?? [], rowFilters),
+    [pageRows, fileInfo, rowFilters],
+  );
+  const visiblePageRows = filteredPage.rows;
+  const rowNumbers = useMemo(
+    () => filteredPage.indexes.map((index) => loadedStart + index),
+    [filteredPage.indexes, loadedStart],
+  );
+  const filteredColumnNames = useMemo(
+    () => new Set(rowFilters.map((filter) => filter.column)),
+    [rowFilters],
+  );
   const tableRows = useMemo<TableRow[]>(() => {
-    return pageRows.map((row, index) => ({
+    return visiblePageRows.map((row, index) => ({
       ...row,
-      key: `${page}-${index}`,
+      key: `${page}-${rowNumbers[index]}`,
     }));
-  }, [pageRows, page]);
+  }, [visiblePageRows, rowNumbers, page]);
 
   const loadParquet = useCallback(
     async (payload: ParquetOpenPayload) => {
@@ -605,6 +664,8 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       // against the document we are leaving.
       setDocumentKey(undefined);
       setFieldFilter("");
+      setRowFilters([]);
+      setFilterFocus({ column: "", nonce: 0 });
       setPage(0);
       setDetailHeight(DETAIL_HEIGHT_DEFAULT);
       setDetailMediaRatio(DETAIL_MEDIA_RATIO_DEFAULT);
@@ -636,6 +697,12 @@ function ParquetViewer({ dark }: { dark: boolean }) {
           clampDetailMediaRatio(ui?.detailMediaRatio ?? DETAIL_MEDIA_RATIO_DEFAULT),
         );
         setFieldFilter(ui?.fieldFilter ?? "");
+        setRowFilters(
+          normalizeParquetFilters(
+            ui?.rowFilters,
+            info.columns.map((column) => column.name),
+          ),
+        );
         const restoredSelection = (ui?.selectedColumns ?? []).filter(
           (position) => position < info.columns.length,
         );
@@ -990,10 +1057,11 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       const row = Math.max(0, Math.min(info.rowCount - 1, Math.round(rowJump) - 1));
       const session = sessionRef.current;
       if (!session) return;
+      clearRowFilters();
       goToPage(session.rowToPage(row));
       setTargetRow(row);
     },
-    [rowJump, goToPage, message],
+    [rowJump, clearRowFilters, goToPage, message],
   );
 
   // Bring the jumped-to row into view once its page has rendered; without this the right page
@@ -1001,12 +1069,10 @@ function ParquetViewer({ dark }: { dark: boolean }) {
   // table the row may not be in the DOM at all, so the scroller is asked instead of the DOM.
   useEffect(() => {
     if (targetRow == null) return;
-    const session = sessionRef.current;
-    if (!session) return;
-    const index = targetRow - session.pageToRow(page);
-    if (index < 0 || index >= pageRows.length) return;
+    const index = rowNumbers.indexOf(targetRow);
+    if (index < 0) return;
     tableRef.current?.scrollTo({ index });
-  }, [targetRow, page, pageRows, sessionRef]);
+  }, [targetRow, page, rowNumbers]);
 
   const rowRange = useMemo(() => {
     if (!fileInfo) return "";
@@ -1027,15 +1093,16 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       selectCell(next);
       if (!next) return;
       const column = fileInfo?.columns[next.col];
-      const row = pageRows[next.row];
-      if (!column || !row) return;
+      const row = visiblePageRows[next.row];
+      const absolute = rowNumbers[next.row];
+      if (!column || !row || absolute === undefined) return;
       setInspected({
-        row: loadedStart + next.row,
+        row: absolute,
         column: column.name,
         value: row[column.name],
       });
     },
-    [selectCell, fileInfo, loadedStart, pageRows],
+    [selectCell, fileInfo, visiblePageRows, rowNumbers],
   );
 
   /**
@@ -1059,7 +1126,7 @@ function ParquetViewer({ dark }: { dark: boolean }) {
         ctrlKey: event.ctrlKey,
         metaKey: event.metaKey,
         cursor: cursorRef.current,
-        rows: pageRows.length,
+        rows: rowNumbers.length,
         cols: fileInfo.columns.length,
         page,
         pageCount,
@@ -1075,10 +1142,11 @@ function ParquetViewer({ dark }: { dark: boolean }) {
         case "inspect": {
           const current = cursorRef.current;
           const column = current ? fileInfo.columns[current.col] : undefined;
-          const row = current ? pageRows[current.row] : undefined;
-          if (current && row && column) {
+          const row = current ? visiblePageRows[current.row] : undefined;
+          const absolute = current ? rowNumbers[current.row] : undefined;
+          if (current && row && column && absolute !== undefined) {
             setInspected({
-              row: loadedStart + current.row,
+              row: absolute,
               column: column.name,
               value: row[column.name],
             });
@@ -1108,10 +1176,11 @@ function ParquetViewer({ dark }: { dark: boolean }) {
             "End",
           ].includes(event.key);
           const nextColumn = fileInfo.columns[action.col];
-          const nextRow = pageRows[action.row];
-          if (isMove && nextColumn && nextRow) {
+          const nextRow = visiblePageRows[action.row];
+          const absolute = rowNumbers[action.row];
+          if (isMove && nextColumn && nextRow && absolute !== undefined) {
             setInspected({
-              row: loadedStart + action.row,
+              row: absolute,
               column: nextColumn.name,
               value: nextRow[nextColumn.name],
             });
@@ -1126,8 +1195,8 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       fileInfo,
       page,
       totalPages,
-      loadedStart,
-      pageRows,
+      rowNumbers,
+      visiblePageRows,
       selectCell,
       goToPage,
       tableBodyHeight,
@@ -1145,10 +1214,10 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     const pending = pendingCursor.current;
     // Both halves have to agree before the cursor is restored: applying it against the previous
     // page's rows is what put "row 1" next to a value from row 251.
-    if (!pending || pageRows.length === 0 || loadedPage !== page) return;
+    if (!pending || rowNumbers.length === 0 || loadedPage !== page) return;
     pendingCursor.current = null;
-    revealCursor({ row: pending.where === "first" ? 0 : pageRows.length - 1, col: pending.col });
-  }, [pageRows, loadedPage, page, revealCursor]);
+    revealCursor({ row: pending.where === "first" ? 0 : rowNumbers.length - 1, col: pending.col });
+  }, [rowNumbers, loadedPage, page, revealCursor]);
 
   // Move real focus with the cursor. A focusable cell is what makes the roving tabindex
   // work for assistive tech; the scroll keeps the focused cell in view. A virtual table may not
@@ -1170,17 +1239,18 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     };
     attempt(3);
     return () => window.clearTimeout(focusTimer.current);
-  }, [cursor, pageRows]);
+  }, [cursor, rowNumbers]);
 
   const tableColumns = useMemo<ColumnsType<TableRow>>(
     () =>
       // oxlint-disable-next-line react/refs -- selectCell is only called by cell handlers; its ref keeps rapid key repeats in sync.
       buildParquetColumns({
         fileInfo,
-        loadedStart,
+        rowNumbers,
         query,
         activeColumn,
         matchedColumns,
+        filteredColumns: filteredColumnNames,
         pinnedColumn,
         pinSide,
         visibleColumns,
@@ -1190,14 +1260,16 @@ function ParquetViewer({ dark }: { dark: boolean }) {
         onInspect: (selection) => setInspected(selection),
         onResizeColumn: (name, width) => setColumnWidth(name, width),
         onResetColumn: (name) => resetColumnWidth(name),
+        onStartFilter: startColumnFilter,
       }),
     [
       fileInfo,
-      loadedStart,
+      rowNumbers,
       query,
       selectCell,
       activeColumn,
       matchedColumns,
+      filteredColumnNames,
       pinnedColumn,
       pinSide,
       visibleColumns,
@@ -1206,6 +1278,7 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       setInspected,
       setColumnWidth,
       resetColumnWidth,
+      startColumnFilter,
     ],
   );
 
@@ -1311,6 +1384,18 @@ function ParquetViewer({ dark }: { dark: boolean }) {
               changeSelectedColumns([...selectedColumns, ...hiddenMatchedColumns])
             }
           />
+          {fileInfo.rowCount > 0 && (
+            <ParquetFilterBar
+              key={`${documentKey ?? "pending"}-${filterFocus.nonce}`}
+              columns={fileInfo.columns}
+              filters={rowFilters}
+              initialColumn={filterFocus.column || undefined}
+              autoFocus={filterFocus.nonce > 0}
+              shownRows={visiblePageRows.length}
+              totalRows={pageRows.length}
+              onChange={changeRowFilters}
+            />
+          )}
           <div className="parquet-viewer__content">
             <div className="parquet-viewer__body">
               <ParquetSchema
@@ -1368,6 +1453,8 @@ function ParquetViewer({ dark }: { dark: boolean }) {
                 cursor={cursor}
                 pageSize={pageSize}
                 loadedStart={loadedStart}
+                rowNumbers={rowNumbers}
+                filteredEmpty={rowFilters.length > 0 && !pageLoading && tableRows.length === 0}
                 tableBodyHeight={tableBodyHeight}
                 tableRows={tableRows}
                 tableColumns={tableColumns}

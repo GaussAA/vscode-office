@@ -1656,6 +1656,136 @@ export default [
     },
   },
   {
+    name: "parquet-page-filter",
+    async run({ page, base }) {
+      await openParquet(page, base, "?mixed=1");
+      const before = json(
+        await page.evaluate(`JSON.stringify({
+          pageSize: Number(document.querySelector('.parquet-viewer__table-wrap')?.dataset.pageSize ?? 0),
+          bar: !!document.querySelector('.parquet-viewer__filterbar'),
+        })`),
+      );
+      expect(before.bar, "page filter bar is missing");
+      expect(before.pageSize > 2, `page size is ${before.pageSize}`);
+
+      await page.evaluate(
+        `document.querySelector('th[data-col-position="1"] .parquet-viewer__header-filter')?.click()`,
+      );
+      await page.sleep(80);
+      const opened = json(
+        await page.evaluate(`JSON.stringify({
+          column: document.querySelector('.parquet-viewer__filter-column')?.value ?? null,
+          focused: document.activeElement?.classList.contains('parquet-viewer__filter-input') ?? false,
+        })`),
+      );
+      expect(opened.column === "name", `header funnel selected ${opened.column}`);
+      expect(opened.focused, "header funnel did not focus the contains input");
+      await page.evaluate(`(() => {
+        const input = document.querySelector('.parquet-viewer__filter-input');
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(input, 'service-a');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      await page.sleep(60);
+      await page.evaluate(
+        `document.querySelector('.parquet-viewer__filter-input')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`,
+      );
+      const filtered = await page.waitFor(
+        `/Showing 1 of \\d+ rows on this page/.test(document.querySelector('.parquet-viewer__filter-count')?.innerText ?? '')`,
+        4000,
+      );
+      expect(filtered, "name filter did not keep exactly one row");
+      const state = json(
+        await page.evaluate(`JSON.stringify((() => {
+          const rows = [...document.querySelectorAll('.parquet-table .ant-table-row')];
+          return {
+            rows: rows.length,
+            index: rows[0]?.children[0]?.innerText ?? null,
+            name: rows[0]?.children[2]?.innerText ?? null,
+            chips: [...document.querySelectorAll('.parquet-viewer__filter-chip')].length,
+            count: document.querySelector('.parquet-viewer__filter-count')?.innerText ?? null,
+            headerActive: !!document.querySelector(
+              'th[data-col-position="1"] .parquet-viewer__header-filter--active',
+            ),
+          };
+        })())`),
+      );
+      expect(state.rows === 1, `filtered table rendered ${state.rows} rows`);
+      expect(state.index === "1", `filtered row number is ${state.index}`);
+      expect(state.name === "service-a-0", `filtered row name is ${state.name}`);
+      expect(state.chips === 1, `filter chip count is ${state.chips}`);
+      expect(state.headerActive, "the filtered column header has no active funnel state");
+
+      await page.evaluate(`(() => {
+        const select = document.querySelector('.parquet-viewer__filter-column');
+        select.value = 'active';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        const operator = document.querySelector('.parquet-viewer__filter-operator');
+        operator.value = 'equals';
+        operator.dispatchEvent(new Event('change', { bubbles: true }));
+        const input = document.querySelector('.parquet-viewer__filter-input');
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(input, 'true');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      await page.sleep(60);
+      await page.evaluate(`document.querySelector('.parquet-viewer__filter-add')?.click()`);
+      const anded = await page.waitFor(
+        `document.querySelectorAll('.parquet-viewer__filter-chip').length === 2 && /Showing 1 of \\d+ rows on this page/.test(document.querySelector('.parquet-viewer__filter-count')?.innerText ?? '')`,
+        4000,
+      );
+      expect(anded, "second column filter did not AND with the first");
+
+      await page.evaluate(`(() => {
+        const chip = [...document.querySelectorAll('.parquet-viewer__filter-chip')]
+          .find((candidate) => candidate.innerText.includes('active'));
+        chip?.querySelector('button')?.click();
+      })()`);
+      const removed = await page.waitFor(
+        `document.querySelectorAll('.parquet-viewer__filter-chip').length === 1`,
+        4000,
+      );
+      expect(removed, "removing one filter chip did not work");
+
+      await page.evaluate(`(() => {
+        const input = document.querySelector('.parquet-viewer__filter-input');
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(input, 'service-zzz');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      await page.sleep(60);
+      await page.evaluate(`document.querySelector('.parquet-viewer__filter-add')?.click()`);
+      const noMatch = await page.waitFor(
+        `!!document.querySelector('.parquet-viewer__no-rows--filtered')
+          && /Showing 0 of \\d+ rows on this page/.test(document.querySelector('.parquet-viewer__filter-count')?.innerText ?? '')`,
+        4000,
+      );
+      expect(noMatch, "a zero-match page filter did not show the empty state");
+      const noMatchRows = await page.evaluate(
+        `document.querySelectorAll('.parquet-table .ant-table-row').length`,
+      );
+      expect(noMatchRows === 0, `a zero-match page filter rendered ${noMatchRows} rows`);
+
+      // An explicit row jump clears the page filter so the requested file row is visible.
+      await page.evaluate(`(() => {
+        const input = document.querySelector('.parquet-viewer__row-jump input');
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(input, '50');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      })()`);
+      const clearedByJump = await page.waitFor(
+        `document.querySelectorAll('.parquet-viewer__filter-chip').length === 0
+          && !document.querySelector('.parquet-viewer__filter-count')
+          && !document.querySelector('.parquet-viewer__header-filter--active')`,
+        4000,
+      );
+      expect(clearedByJump, "row jump did not clear the page filter");
+      return "header funnel focuses the filter input; page filter ANDs columns, keeps original row numbers, removes chips and clears on row jump";
+    },
+  },
+  {
     name: "parquet-worker-decode",
     async run({ page, base }) {
       await openParquet(page, base, "?mixed=1");

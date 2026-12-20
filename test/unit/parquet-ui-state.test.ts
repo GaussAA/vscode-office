@@ -86,6 +86,26 @@ test("ui state: search scope and column selection round-trip", () => {
   });
 });
 
+test("ui state: page-local row filters round-trip and reject malformed entries", () => {
+  storage.clear();
+  saveParquetUi(docKey, {
+    rowFilters: [
+      { column: "name", query: "  service-a  " },
+      { column: "name", query: "duplicate column" },
+      { column: "active", query: "true", operator: "equals" },
+      { column: "", query: "x" },
+    ],
+  });
+  assert.deepEqual(loadParquetUi(docKey), {
+    rowFilters: [
+      { column: "name", query: "service-a", operator: "contains" },
+      { column: "active", query: "true", operator: "equals" },
+    ],
+  });
+  saveParquetUi(docKey, { rowFilters: [] });
+  assert.deepEqual(loadParquetUi(docKey), { rowFilters: [] });
+});
+
 test("ui state: detail height and media split round-trip and clamp", () => {
   storage.clear();
   saveParquetUi(docKey, { detailHeight: 0.72, detailMediaRatio: 0.4 });
