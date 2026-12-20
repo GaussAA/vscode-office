@@ -149,7 +149,7 @@ minified 顶层数组。
 - `scripts/ui-verify/` —— 无头浏览器场景与 fixture（含构造的 parquet/JSONL 文件）；断言 DOM 与交互帧间隔。
 - `scripts/perf/` —— 字节数与耗时预算；大文件缓存在本地。
 - `test/unit/`、`test/smoke/` —— 纯逻辑与真实宿主两层。
-- `docs/adr/0001`–`0046`、`GLOSSARY.md`、`CHANGELOG.md` —— 决策、术语与逐版说明。
+- `docs/adr/0001`–`0047`、`GLOSSARY.md`、`CHANGELOG.md` —— 决策、术语与逐版说明。
 - **没有的**（未来工作不得编造）：用户评价、安装量、Marketplace 评分、外部基准对比、用户研究、付费/商业
   承诺；以及未经闸门与截图验证的能力（本文件只记录证据在手的东西）。
 
