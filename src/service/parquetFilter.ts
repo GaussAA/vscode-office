@@ -6,8 +6,6 @@
  * row indexes with AND, and returns the matching rows in ascending order (capped). Flat
  * columns are read page by page; nested columns use assembled row chunks, like search.
  */
-import { parquetRead, parquetReadObjects, type AsyncBuffer, type FileMetaData } from "hyparquet";
-import { compressors } from "hyparquet-compressors";
 import {
   normalizeParquetFilters,
   parquetCellMatches,
@@ -16,10 +14,7 @@ import {
 } from "@/common/parquetFilter";
 import { PARQUET_FILTER_MAX_MATCHES } from "@/common/parquetFilterTypes";
 import type { ParquetColumnInfo, ParquetFileInfo } from "@/common/parquetReader";
-import { cellSearchText } from "./parquetSearch";
-
-const NESTED_CHUNK_ROWS = 20_000;
-const PROGRESS_INTERVAL_MS = 100;
+import { cellSearchText, PROGRESS_INTERVAL_MS, scanParquetColumn } from "./parquetColumnScan";
 
 export interface ParquetFilterOptions {
   maxRows?: number;
@@ -53,74 +48,6 @@ interface ActiveFilter {
   needle: string;
   pattern: RegExp | null;
   operator: ParquetFilterOperator;
-}
-
-interface ScanHooks {
-  rowCount: number;
-  hits: Uint8Array;
-  columnHits: Uint8Array;
-  checkCancelled: () => void;
-  onRow: (row: number) => void;
-}
-
-async function scanFlatColumn(
-  file: AsyncBuffer,
-  metadata: FileMetaData,
-  filter: ActiveFilter,
-  hooks: ScanHooks,
-): Promise<void> {
-  let lastRow = -1;
-  await parquetRead({
-    file,
-    metadata,
-    columns: [filter.column.name],
-    compressors,
-    onPage: ({ columnData, rowStart }) => {
-      hooks.checkCancelled();
-      for (let offset = 0; offset < columnData.length; offset++) {
-        const row = rowStart + offset;
-        if (row < 0 || row >= hooks.rowCount || !hooks.hits[row]) continue;
-        const text = cellSearchText(columnData[offset], filter.column.type);
-        if (parquetCellMatches(text, filter.needle, filter.pattern, filter.operator)) {
-          hooks.columnHits[row] = 1;
-        }
-      }
-      if (rowStart !== lastRow) {
-        lastRow = rowStart;
-        hooks.onRow(rowStart);
-      }
-    },
-  });
-}
-
-async function scanNestedColumn(
-  file: AsyncBuffer,
-  metadata: FileMetaData,
-  filter: ActiveFilter,
-  hooks: ScanHooks,
-): Promise<void> {
-  for (let start = 0; start < hooks.rowCount; start += NESTED_CHUNK_ROWS) {
-    hooks.checkCancelled();
-    const end = Math.min(hooks.rowCount, start + NESTED_CHUNK_ROWS);
-    const rows = await parquetReadObjects({
-      file,
-      metadata,
-      columns: [filter.column.name],
-      rowStart: start,
-      rowEnd: end,
-      rowFormat: "object",
-      compressors,
-    });
-    for (let offset = 0; offset < rows.length; offset++) {
-      const row = start + offset;
-      if (!hooks.hits[row]) continue;
-      const text = cellSearchText(rows[offset][filter.column.name], filter.column.type);
-      if (parquetCellMatches(text, filter.needle, filter.pattern, filter.operator)) {
-        hooks.columnHits[row] = 1;
-      }
-    }
-    hooks.onRow(end);
-  }
 }
 
 /**
@@ -184,18 +111,22 @@ export async function filterParquetValues(
       checkCancelled();
       const filter = active[order];
       const columnHits = new Uint8Array(rowCount);
-      const hooks: ScanHooks = {
+      await scanParquetColumn(info.file, info.metadata, filter.column, {
         rowCount,
-        hits,
-        columnHits,
         checkCancelled,
         onRow: (row) => report(row),
-      };
-      if (filter.column.nested) {
-        await scanNestedColumn(info.file, info.metadata, filter, hooks);
-      } else {
-        await scanFlatColumn(info.file, info.metadata, filter, hooks);
-      }
+        onMatch: (row) => {
+          columnHits[row] = 1;
+        },
+        matches: (value, row) =>
+          hits[row] === 1 &&
+          parquetCellMatches(
+            cellSearchText(value, filter.column.type),
+            filter.needle,
+            filter.pattern,
+            filter.operator,
+          ),
+      });
       for (let row = 0; row < rowCount; row++) {
         if (hits[row] && !columnHits[row]) {
           hits[row] = 0;

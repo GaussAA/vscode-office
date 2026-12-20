@@ -17,18 +17,9 @@
  * row reader in chunks — a few such columns are normal, and their cost is no worse than the
  * old batch loop.
  */
-import { parquetRead, parquetReadObjects, type FileMetaData } from "hyparquet";
-import { compressors } from "hyparquet-compressors";
-import type { AsyncBuffer } from "hyparquet";
-import { formatCellValue, isBinaryType } from "@/common/parquetCellFormat";
-import type { ParquetColumnInfo, ParquetFileInfo } from "@/common/parquetReader";
+import type { ParquetFileInfo } from "@/common/parquetReader";
 import { PARQUET_SEARCH_MAX_ROWS } from "@/common/parquetSearchTypes";
-
-/** Rows per assembled read for a nested column. */
-const NESTED_CHUNK_ROWS = 20_000;
-
-/** Progress updates are for a percentage readout; one per frame is already too many. */
-const PROGRESS_INTERVAL_MS = 100;
+import { cellSearchText, PROGRESS_INTERVAL_MS, scanParquetColumn } from "./parquetColumnScan";
 
 export interface ParquetSearchOptions {
   /** Rows kept in the result; earlier rows win. Defaults to 5,000. */
@@ -63,15 +54,6 @@ class SearchCancelled extends Error {
 }
 
 const DEFAULT_MAX_ROWS = PARQUET_SEARCH_MAX_ROWS;
-
-/**
- * A plain text STRING is already its display text, so the formatter only adds a call and, for
- * a multi-megabyte readme, nothing else. A BYTE_ARRAY that hyparquet decoded as a string is
- * the one case where the formatter changes the text (to a hex preview), so keep the call there.
- */
-export function cellSearchText(value: unknown, type: string): string {
-  return typeof value === "string" && !isBinaryType(type) ? value : formatCellValue(value, type);
-}
 
 /**
  * Search every column for `query`, case-insensitively, as display text.
@@ -129,20 +111,13 @@ export async function searchParquetValues(
     for (let order = 0; order < targets.length; order++) {
       checkCancelled();
       const { index, column } = targets[order];
-      const columnMark = (row: number) => mark(row, index);
-      if (column.nested) {
-        await scanNestedColumn(info.file, info.metadata, column, needle, columnMark, {
-          rowCount,
-          checkCancelled,
-          onRow: (row) => report(order, row / Math.max(1, rowCount)),
-        });
-      } else {
-        await scanFlatColumn(info.file, info.metadata, column, needle, columnMark, {
-          rowCount,
-          checkCancelled,
-          onRow: (row) => report(order, row / Math.max(1, rowCount)),
-        });
-      }
+      await scanParquetColumn(info.file, info.metadata, column, {
+        rowCount,
+        checkCancelled,
+        onRow: (row) => report(order, row / Math.max(1, rowCount)),
+        onMatch: (row) => mark(row, index),
+        matches: (value) => cellSearchText(value, column.type).toLowerCase().includes(needle),
+      });
       report(order + 1, 0, true);
     }
   } catch (error) {
@@ -167,78 +142,4 @@ export async function searchParquetValues(
     cancelled: stopped || cancelled(),
     scanned: stopped ? 0 : rowCount,
   };
-}
-
-interface ScanHooks {
-  rowCount: number;
-  checkCancelled: () => void;
-  onRow: (row: number) => void;
-}
-
-/**
- * One page-aligned pass over a flat column.
- *
- * `onPage` hands over pages as they decode, in file order, so each page is decompressed
- * exactly once — this is the whole point of the rewrite.
- */
-async function scanFlatColumn(
-  file: AsyncBuffer,
-  metadata: FileMetaData,
-  column: ParquetColumnInfo,
-  needle: string,
-  mark: (row: number) => void,
-  hooks: ScanHooks,
-): Promise<void> {
-  let lastRow = -1;
-  await parquetRead({
-    file,
-    metadata,
-    columns: [column.name],
-    compressors,
-    onPage: ({ columnData, rowStart }) => {
-      hooks.checkCancelled();
-      for (let offset = 0; offset < columnData.length; offset++) {
-        if (cellSearchText(columnData[offset], column.type).toLowerCase().includes(needle)) {
-          mark(rowStart + offset);
-        }
-      }
-      if (rowStart !== lastRow) {
-        lastRow = rowStart;
-        hooks.onRow(rowStart);
-      }
-    },
-  });
-}
-
-/**
- * Nested columns are read as assembled rows: their physical pages do not map to row
- * indexes, so a page-level pass cannot say which row a match belongs to.
- */
-async function scanNestedColumn(
-  file: AsyncBuffer,
-  metadata: FileMetaData,
-  column: ParquetColumnInfo,
-  needle: string,
-  mark: (row: number) => void,
-  hooks: ScanHooks,
-): Promise<void> {
-  for (let start = 0; start < hooks.rowCount; start += NESTED_CHUNK_ROWS) {
-    hooks.checkCancelled();
-    const end = Math.min(hooks.rowCount, start + NESTED_CHUNK_ROWS);
-    const rows = await parquetReadObjects({
-      file,
-      metadata,
-      columns: [column.name],
-      rowStart: start,
-      rowEnd: end,
-      rowFormat: "object",
-      compressors,
-    });
-    for (let offset = 0; offset < rows.length; offset++) {
-      if (cellSearchText(rows[offset][column.name], column.type).toLowerCase().includes(needle)) {
-        mark(start + offset);
-      }
-    }
-    hooks.onRow(end);
-  }
 }
