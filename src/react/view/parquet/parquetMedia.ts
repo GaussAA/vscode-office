@@ -2,12 +2,13 @@
  * Media embedded in parquet values.
  *
  * A cell can carry raw video/audio/image bytes (for example `inputs.video.bytes` in the shots
- * export). The viewer keeps those bytes as data: detection is by magic bytes, never by field
- * name or extension, and only `Uint8Array` / `ArrayBuffer` values are considered. Text that
- * merely looks like base64 or a data URL stays text.
+ * export) or a base64 data URL nested in a JSON-like value. Raw bytes are sniffed by magic
+ * bytes; strings use the shared data-URL MIME table. Detection never relies on field names or
+ * extensions, and plain base64 text stays text.
  */
 
 import { MAX_MEDIA_PREVIEW_BYTES } from "@/common/mediaSaveTypes";
+import { embeddedMediaBytes, parseEmbeddedMedia } from "@/common/embeddedImage";
 import {
   RASTER_IMAGE_TYPES,
   formatMediaSize,
@@ -27,7 +28,19 @@ function raster(mime: keyof typeof RASTER_IMAGE_TYPES): MediaTypeInfo {
 export interface MediaCandidate extends MediaTypeInfo {
   /** Path from the file root, e.g. `inputs.video.bytes` or `images[0]`. */
   path: string;
-  bytes: Uint8Array;
+  /** Raw bytes when the candidate came from a binary value. */
+  bytes?: Uint8Array;
+  /** Original data URL when the candidate came from a string; decoded only on activation. */
+  dataUrl?: string;
+  /** Decoded byte length (known for raw bytes, estimated from the data URL header). */
+  byteLength: number;
+}
+
+/** Resolve a candidate's bytes only for an explicit preview or Save As. */
+export function candidateBytes(candidate: MediaCandidate): Uint8Array | null {
+  if (candidate.bytes) return candidate.bytes;
+  if (candidate.dataUrl) return embeddedMediaBytes(candidate.dataUrl);
+  return null;
 }
 
 export interface CollectedMedia {
@@ -190,7 +203,28 @@ export function collectMedia(
         truncated = true;
         return;
       }
-      candidates.push({ ...info, path: formatMediaPath(path), bytes });
+      candidates.push({
+        ...info,
+        path: formatMediaPath(path),
+        bytes,
+        byteLength: bytes.byteLength,
+      });
+      return;
+    }
+    if (typeof item === "string") {
+      const embedded = parseEmbeddedMedia(item);
+      if (!embedded) return;
+      if (candidates.length >= maxCandidates) {
+        truncated = true;
+        return;
+      }
+      const { bytes: byteLength, ...info } = embedded;
+      candidates.push({
+        ...info,
+        path: formatMediaPath(path),
+        dataUrl: item,
+        byteLength,
+      });
       return;
     }
     if (depth >= maxDepth || typeof item !== "object" || item === null) return;

@@ -3,6 +3,7 @@ import { $t } from "../../i18n/i18nConfig.ts";
 import { MAX_MEDIA_PREVIEW_BYTES } from "@/common/mediaSaveTypes";
 import {
   canPreviewMedia,
+  candidateBytes,
   formatMediaSize,
   suggestMediaFileName,
   type MediaCandidate,
@@ -69,9 +70,14 @@ function MediaCard({
   const activate = () => {
     if (url !== null || failed) return;
     try {
-      const buffer = candidate.bytes.buffer.slice(
-        candidate.bytes.byteOffset,
-        candidate.bytes.byteOffset + candidate.bytes.byteLength,
+      const bytes = candidateBytes(candidate);
+      if (!bytes) {
+        setFailed(true);
+        return;
+      }
+      const buffer = bytes.buffer.slice(
+        bytes.byteOffset,
+        bytes.byteOffset + bytes.byteLength,
       ) as ArrayBuffer;
       const next = URL.createObjectURL(new Blob([buffer], { type: candidate.mime }));
       urlRef.current = next;
@@ -85,7 +91,7 @@ function MediaCard({
   const metaText = [
     candidate.path,
     candidate.mime,
-    formatMediaSize(candidate.bytes.byteLength),
+    formatMediaSize(candidate.byteLength),
     meta.width && meta.height ? `${meta.width}×${meta.height}` : "",
     duration,
   ]
@@ -93,8 +99,7 @@ function MediaCard({
     .join(" · ");
   const fileName = suggestMediaFileName(candidate, column, rowIndex);
   const kindLabel = $t(`parquet.${KIND_LABEL[candidate.kind]}`);
-  const previewTooLarge =
-    candidate.supported !== false && !canPreviewMedia(candidate.bytes.byteLength);
+  const previewTooLarge = candidate.supported !== false && !canPreviewMedia(candidate.byteLength);
   const activateLabel =
     candidate.kind === "video"
       ? $t("parquet.mediaPlayVideo")

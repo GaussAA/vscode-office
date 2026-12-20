@@ -22,7 +22,7 @@ import type {
 import type { ParquetSearchData, ParquetSearchProgress } from "@/common/parquetSearchTypes";
 import type { ParquetFilterData } from "@/common/parquetFilterTypes";
 import { MAX_MEDIA_SAVE_BYTES, type MediaSaveResult } from "@/common/mediaSaveTypes";
-import type { MediaCandidate } from "./parquetMedia.ts";
+import { candidateBytes, type MediaCandidate } from "./parquetMedia.ts";
 import { sendMediaSave } from "../../util/mediaSave";
 import { emptyShareOf } from "@/common/parquetProfileTypes";
 import { ParquetSession, type PagingSnapshot } from "./parquetSession.ts";
@@ -503,7 +503,17 @@ function ParquetViewer({ dark }: { dark: boolean }) {
   const saveMedia = useCallback(
     async (candidate: MediaCandidate, fileName: string) => {
       try {
-        const result = await sendMediaSave(handler, candidate.bytes, fileName);
+        if (candidate.byteLength > MAX_MEDIA_SAVE_BYTES) {
+          message.error(
+            $t("parquet.mediaTooLarge", {
+              max: String(MAX_MEDIA_SAVE_BYTES / 1024 / 1024),
+            }),
+          );
+          return;
+        }
+        const bytes = candidateBytes(candidate);
+        if (!bytes) throw new Error("Invalid media data");
+        const result = await sendMediaSave(handler, bytes, fileName);
         if (result === "too-large") {
           message.error(
             $t("parquet.mediaTooLarge", {

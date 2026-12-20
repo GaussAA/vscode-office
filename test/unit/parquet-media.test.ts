@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  candidateBytes,
   canPreviewMedia,
   collectMedia,
   formatMediaSize,
@@ -135,6 +136,7 @@ test("media suggested filename carries column, row and relative path", () => {
     supported: true,
     path: "inputs.video.bytes",
     bytes: new Uint8Array([0]),
+    byteLength: 1,
   };
   assert.equal(suggestMediaFileName(sample, "inputs", 7), "inputs-row8-video.mp4");
   assert.equal(
@@ -146,4 +148,30 @@ test("media suggested filename carries column, row and relative path", () => {
     "photo-row1-images-0.png",
   );
   assert.equal(suggestMediaFileName({ ...sample, path: "inputs" }, "inputs", 0), "inputs-row1.mp4");
+});
+
+test("media collector finds nested data-URL audio and images alongside raw bytes", () => {
+  const raw = bytes([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], [0]);
+  const collected = collectMedia(
+    {
+      raw,
+      audio: "data:audio/wav;base64,UklGRg==",
+      nested: [{ image: "data:image/png;base64,iVBORw0KGgo=" }],
+      plain: "data:text/plain;base64,AAAA",
+    },
+    ["payload"],
+  );
+  assert.deepEqual(
+    collected.candidates.map((candidate) => [candidate.path, candidate.kind, candidate.mime]),
+    [
+      ["payload.raw", "image", "image/png"],
+      ["payload.audio", "audio", "audio/wav"],
+      ["payload.nested[0].image", "image", "image/png"],
+    ],
+  );
+  const audio = collected.candidates[1];
+  assert.equal(audio.byteLength, 4);
+  assert.equal(audio.bytes, undefined);
+  assert.deepEqual(Array.from(candidateBytes(audio) ?? []), [0x52, 0x49, 0x46, 0x46]);
+  assert.equal(collected.candidates[0].bytes?.byteLength, raw.byteLength);
 });
