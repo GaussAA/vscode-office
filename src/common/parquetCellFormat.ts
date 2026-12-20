@@ -9,6 +9,7 @@
  */
 
 import { toDisplayText } from "@/common/displayText";
+import { isLargeText } from "@/common/largeText";
 
 /** A binary cell is bytes; a JSON object of control characters is not a value. */
 const BINARY_PREVIEW_BYTES = 24;
@@ -68,6 +69,7 @@ function formatUuid(bytes: Uint8Array): string {
 }
 
 export function formatCellValue(value: unknown, declaredType?: string): string {
+  if (isLargeText(value)) return value.preview;
   if (value instanceof Uint8Array) {
     if (declaredType?.toUpperCase() === "UUID") return formatUuid(value);
     if (declaredType && isTextType(declaredType)) {

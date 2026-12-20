@@ -1,5 +1,6 @@
 import type { AsyncBuffer, FileMetaData } from "hyparquet";
 import { readParquetRows } from "@/common/parquetReader";
+import { splitLargeTextRows } from "@/common/largeText";
 import type { ParquetWorkerRequest, ParquetWorkerResponse } from "./parquetWorkerProtocol";
 
 interface WorkerScope {
@@ -12,6 +13,7 @@ let metadata: FileMetaData | null = null;
 let utf8 = false;
 let byteLength = 0;
 let nextSlice = 0;
+let nextTextId = 0;
 let file: AsyncBuffer | null = null;
 const slices = new Map<
   number,
@@ -73,7 +75,33 @@ scope.onmessage = (event) => {
       return;
     }
     readParquetRows(file, metadata, message.start, message.end, { utf8 })
-      .then((rows) => scope.postMessage({ type: "rows", id: message.id, rows }))
+      .then((rows) => {
+        const split = splitLargeTextRows(rows, () => ++nextTextId);
+        if (split.pending.length === 0) {
+          scope.postMessage({ type: "rows", id: message.id, rows });
+          return;
+        }
+        scope.postMessage({
+          type: "rows",
+          id: message.id,
+          rows: split.rows,
+          largeTexts: split.pending.map((entry) => ({
+            id: entry.id,
+            chunkCount: entry.chunks.length,
+          })),
+        });
+        for (const entry of split.pending) {
+          for (let index = 0; index < entry.chunks.length; index++) {
+            scope.postMessage({
+              type: "textChunk",
+              readId: message.id,
+              textId: entry.id,
+              index,
+              chunk: entry.chunks[index],
+            });
+          }
+        }
+      })
       .catch((error: unknown) =>
         scope.postMessage({
           type: "error",

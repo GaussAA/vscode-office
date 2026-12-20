@@ -1,5 +1,6 @@
 import { formatCellValue } from "@/common/parquetCellFormat";
 import type { ParquetColumnInfo } from "@/common/parquetReader";
+import { isLargeText, largeTextToString, type LargeText } from "@/common/largeText";
 import {
   normalizeParquetFilters,
   parquetCellMatches,
@@ -23,6 +24,31 @@ export interface FilteredParquetPage {
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function largeTextCellMatches(
+  value: LargeText,
+  needle: string,
+  pattern: RegExp | null,
+  operator: ParquetFilterOperator,
+): boolean {
+  if (operator === "empty") return value.length === 0;
+  if (operator === "notEmpty") return value.length > 0;
+  if (operator === "equals") {
+    // A query is capped at 200 characters, so a multi-megabyte string can never equal it.
+    return value.length <= needle.length && largeTextToString(value).toLowerCase() === needle;
+  }
+  let found = false;
+  let carry = "";
+  for (const chunk of value.chunks) {
+    const window = carry + chunk;
+    if (pattern ? pattern.test(window) : window.toLowerCase().includes(needle)) {
+      found = true;
+      break;
+    }
+    carry = needle.length > 1 ? window.slice(-(needle.length - 1)) : "";
+  }
+  return operator === "contains" ? found : !found;
 }
 
 /**
@@ -69,7 +95,9 @@ export function filterParquetPage(
   const indexes: number[] = [];
   rows.forEach((row, index) => {
     const matches = active.every(({ column, needle, pattern, operator }) => {
-      const text = formatCellValue(row[column.name], column.type);
+      const value = row[column.name];
+      if (isLargeText(value)) return largeTextCellMatches(value, needle, pattern, operator);
+      const text = formatCellValue(value, column.type);
       return parquetCellMatches(text, needle, pattern, operator);
     });
     if (!matches) return;

@@ -9,6 +9,7 @@ import type { ColumnCategory } from "@/common/parquetSchema";
 import { jsonPreviewText, PARQUET_CELL_JSON_CHARS } from "./parquetPreview.ts";
 import { tokenizeJson, type JsonToken } from "../../util/jsonTokens.ts";
 import { mediaOfValue, mediaPlaceholder } from "./parquetMedia.ts";
+import { isLargeText } from "@/common/largeText";
 
 /** Icon per category. The category itself is decided once, in parquetSchema.categorizeType. */
 export const COLUMN_ICONS: Record<ColumnCategory, string> = {
@@ -84,21 +85,26 @@ export const ParquetCell = memo(
     const isCursor = cursor?.row === pageIndex && cursor?.col === position;
     const kind = column.category;
     const isNull = value === null || value === undefined;
+    const largeText = isNull ? null : isLargeText(value) ? value : null;
     // Only a complete http(s) value becomes a link. A description containing a URL stays a
     // description; the host validates the emitted URL again before opening anything.
-    const externalUrl = isNull ? null : normalizeExternalUrl(value);
-    const media = isNull || externalUrl ? null : mediaOfValue(value);
+    const externalUrl = isNull || largeText ? null : normalizeExternalUrl(value);
+    const media = isNull || externalUrl || largeText ? null : mediaOfValue(value);
     const jsonText =
-      isNull || externalUrl || media ? null : jsonPreviewText(value, PARQUET_CELL_JSON_CHARS);
+      isNull || externalUrl || media || largeText
+        ? null
+        : jsonPreviewText(value, PARQUET_CELL_JSON_CHARS);
     const rawText = isNull
       ? $t("parquet.nullLabel")
       : externalUrl
         ? typeof value === "string"
           ? value.trim()
           : externalUrl
-        : media
-          ? mediaPlaceholder(media.info, media.bytes.byteLength)
-          : (jsonText ?? formatCellValue(value, column.type));
+        : largeText
+          ? largeText.preview
+          : media
+            ? mediaPlaceholder(media.info, media.bytes.byteLength)
+            : (jsonText ?? formatCellValue(value, column.type));
     // The DOM text is a summary too; a multi-megabyte string must not become a text node just
     // because CSS gives it `text-overflow: ellipsis`. Selection still holds the full value.
     const displayText =

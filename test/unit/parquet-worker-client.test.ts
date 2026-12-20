@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { AsyncBuffer, FileMetaData } from "hyparquet";
 import { openParquetFile } from "@/common/parquetReader";
+import { createLargeTextPlaceholder, largeTextToString, type LargeText } from "@/common/largeText";
 import {
   ParquetWorkerClient,
   createParquetRowsReader,
@@ -115,4 +116,30 @@ test("parquet rows reader: a worker constructor failure uses the main-thread dec
   assert.equal(reader.mode, "main");
   assert.equal((await reader.readRows(0, 1)).length, 1);
   reader.dispose();
+});
+
+test("parquet worker client: large text arrives as chunks and resolves after the last chunk", async () => {
+  const split = createLargeTextPlaceholder("abcdef", 7, 3, 3);
+  assert.ok(split);
+  const file: AsyncBuffer = { byteLength: 8, slice: async () => new ArrayBuffer(0) };
+  const worker = new FakeWorker((message, reply) => {
+    if (message.type !== "read") return;
+    reply({
+      type: "rows",
+      id: message.id,
+      rows: [{ text: split.placeholder }],
+      largeTexts: [{ id: 7, chunkCount: 2 }],
+    });
+    reply({ type: "textChunk", readId: message.id, textId: 7, index: 1, chunk: "def" });
+    reply({ type: "textChunk", readId: message.id, textId: 7, index: 0, chunk: "abc" });
+  });
+  const client = new ParquetWorkerClient(file, {} as FileMetaData, {
+    createWorker: () => worker,
+  });
+  const rows = await client.readRows(0, 1);
+  const value = rows[0].text;
+  assert.ok(typeof value === "object" && value !== null);
+  assert.equal(largeTextToString(value as LargeText), "abcdef");
+  assert.deepEqual((value as { chunks: string[] }).chunks, ["abc", "def"]);
+  client.dispose();
 });

@@ -6,6 +6,7 @@ import { jsonPrettyText, jsonPreviewText } from "./parquetPreview";
 import { tokenizeJson, type JsonToken } from "../../util/jsonTokens.ts";
 import { collectMedia, mediaOfValue, type MediaCandidate } from "./parquetMedia";
 import { looksLikeMarkdown } from "@/common/markdownDetect";
+import { isLargeText, largeTextToString } from "@/common/largeText";
 import {
   INSPECT_PREVIEW_LIMIT,
   parquetFullText,
@@ -72,29 +73,35 @@ export function useParquetInspection(
   const type = inspected
     ? columns.find((column) => column.name === inspected.column)?.type
     : undefined;
+  const largeText = inspected && isLargeText(inspected.value) ? inspected.value : null;
   const collected = useMemo(
     () =>
-      inspected
+      inspected && !largeText
         ? collectMedia(inspected.value, [inspected.column])
         : { candidates: [], truncated: false },
-    [inspected],
+    [inspected, largeText],
   );
   const media = collected.candidates;
-  const topMedia = useMemo(() => (inspected ? mediaOfValue(inspected.value) : null), [inspected]);
+  const topMedia = useMemo(
+    () => (inspected && !largeText ? mediaOfValue(inspected.value) : null),
+    [inspected, largeText],
+  );
   // Both compact and pretty previews are bounded before they exist: a struct can hold a
   // multi-megabyte video blob, and the panel only ever shows INSPECT_PREVIEW_LIMIT characters.
-  const jsonCompact = inspected
-    ? jsonPreviewText(inspected.value, INSPECT_PREVIEW_LIMIT + 1)
-    : null;
-  const jsonPretty = inspected ? jsonPrettyText(inspected.value, INSPECT_PREVIEW_LIMIT + 1) : null;
+  const jsonCompact =
+    inspected && !largeText ? jsonPreviewText(inspected.value, INSPECT_PREVIEW_LIMIT + 1) : null;
+  const jsonPretty =
+    inspected && !largeText ? jsonPrettyText(inspected.value, INSPECT_PREVIEW_LIMIT + 1) : null;
   const markdown =
     !!inspected &&
+    !largeText &&
     typeof inspected.value === "string" &&
     jsonPretty === null &&
     looksLikeMarkdown(inspected.value);
   const nullLabel = $t("parquet.nullLabel");
-  const scalarText =
-    inspected && jsonCompact === null
+  const scalarText = largeText
+    ? largeText.preview
+    : inspected && jsonCompact === null
       ? parquetScalarText(inspected.value, type, topMedia, nullLabel)
       : "";
   const selectionText = inspected ? (jsonCompact ?? scalarText) : "";
@@ -103,11 +110,13 @@ export function useParquetInspection(
   const text = selectionText.length > 320 ? `${selectionText.slice(0, 320)}…` : selectionText;
   const fullText = useCallback(() => {
     if (!inspected) return "";
+    if (largeText) return largeTextToString(largeText);
     return parquetFullText(inspected.value, type, media.length > 0, topMedia, nullLabel);
-  }, [inspected, type, media.length, topMedia, nullLabel]);
+  }, [inspected, type, media.length, topMedia, nullLabel, largeText]);
 
   const body = useMemo(() => {
     if (!inspected) return "";
+    if (largeText) return largeText.preview;
     if (jsonPretty !== null) {
       // A JSON string's raw form is the file's string (quoted and escaped), not the pretty
       // object; a real container's raw form is compact JSON.
@@ -123,9 +132,19 @@ export function useParquetInspection(
       return raw ? JSON.stringify(inspected.value) : inspected.value;
     }
     return scalarText;
-  }, [inspected, jsonPretty, jsonCompact, raw, markdown, scalarText]);
+  }, [inspected, jsonPretty, jsonCompact, raw, markdown, scalarText, largeText]);
 
   const size = useMemo(() => {
+    if (largeText) {
+      return {
+        chars: largeText.length,
+        bytes: largeText.length,
+        charsEstimated: false,
+        bytesEstimated: true,
+        shown: largeText.preview,
+        truncated: largeText.length > largeText.preview.length,
+      };
+    }
     // A JSON *string* is parsed for the Formatted view, but Copy still returns the original
     // string. Measure that same text rather than the canonical compact JSON.
     const stringValue = inspected && typeof inspected.value === "string" ? inspected.value : null;
@@ -134,7 +153,7 @@ export function useParquetInspection(
       stringValue === null ? jsonCompact : null,
       stringValue ?? scalarText,
     );
-  }, [body, jsonCompact, scalarText, inspected]);
+  }, [body, jsonCompact, scalarText, inspected, largeText]);
 
   const tokens = useMemo(() => {
     if (jsonPretty === null) return null;

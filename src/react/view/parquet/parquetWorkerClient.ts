@@ -1,5 +1,6 @@
 import type { AsyncBuffer, FileMetaData } from "hyparquet";
 import { readParquetRows, type ParquetFileInfo } from "@/common/parquetReader";
+import { isLargeText, type LargeText } from "@/common/largeText";
 import type { ParquetWorkerRequest, ParquetWorkerResponse } from "./parquetWorkerProtocol";
 
 export interface ParquetWorkerLike {
@@ -32,9 +33,33 @@ function browserWorker(): ParquetWorkerLike {
   }) as unknown as ParquetWorkerLike;
 }
 
+function collectLargeTexts(
+  value: unknown,
+  out: Map<number, LargeText>,
+  seen = new WeakSet<object>(),
+): void {
+  if (!value || typeof value !== "object" || seen.has(value)) return;
+  seen.add(value);
+  if (isLargeText(value)) {
+    out.set(value.id, value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectLargeTexts(item, out, seen);
+    return;
+  }
+  if (value instanceof Uint8Array || value instanceof ArrayBuffer || value instanceof Date) return;
+  for (const item of Object.values(value as Record<string, unknown>)) {
+    collectLargeTexts(item, out, seen);
+  }
+}
+
 interface PendingRead {
   resolve: (rows: Record<string, unknown>[]) => void;
   reject: (error: Error) => void;
+  rows?: Record<string, unknown>[];
+  placeholders?: Map<number, LargeText>;
+  remainingChunks?: number;
 }
 
 interface PendingSlice {
@@ -135,8 +160,38 @@ export class ParquetWorkerClient {
     if (message.type === "rows") {
       const pending = this.pendingReads.get(message.id);
       if (!pending) return;
+      if (message.largeTexts && message.largeTexts.length > 0) {
+        const placeholders = new Map<number, LargeText>();
+        collectLargeTexts(message.rows, placeholders);
+        pending.rows = message.rows;
+        pending.placeholders = placeholders;
+        pending.remainingChunks = message.largeTexts.reduce(
+          (total, entry) => total + entry.chunkCount,
+          0,
+        );
+        if (pending.remainingChunks === 0) {
+          this.pendingReads.delete(message.id);
+          pending.resolve(message.rows);
+        }
+        return;
+      }
       this.pendingReads.delete(message.id);
       pending.resolve(message.rows);
+      return;
+    }
+    if (message.type === "textChunk") {
+      const pending = this.pendingReads.get(message.readId);
+      if (!pending || !pending.placeholders) return;
+      const placeholder = pending.placeholders.get(message.textId);
+      if (!placeholder) return;
+      if (message.index >= 0 && message.index < placeholder.chunkCount) {
+        placeholder.chunks[message.index] = message.chunk;
+      }
+      pending.remainingChunks = Math.max(0, (pending.remainingChunks ?? 0) - 1);
+      if (pending.remainingChunks === 0 && pending.rows) {
+        this.pendingReads.delete(message.readId);
+        pending.resolve(pending.rows);
+      }
       return;
     }
     if (message.type === "error") {
