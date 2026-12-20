@@ -3,34 +3,19 @@ import type { ColumnsType, TableRef } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "@vscode/codicons/dist/codicon.css";
 import { $t } from "../../i18n/i18nConfig.ts";
-import { RequestGuard } from "../../util/requestGuard.ts";
 import { handler } from "../../util/vscode.ts";
 import { useVscodeDarkTheme } from "../../util/vscodeTheme.ts";
 import { formatRowRange } from "./parquetAnnounce.ts";
 import { arrayBufferFromPayload } from "../../util/loadOfficeContent.ts";
 import { openParquetSource } from "../../util/parquetSource.ts";
 import type { OfficeOpenMessage } from "@/common/openPayload";
-import type {
-  ParquetColumnScan,
-  ParquetColumnScanPayload,
-  ParquetEmptyShare,
-  ParquetEmptyShareScanPayload,
-  ParquetEmptyShareScanProgress,
-  ParquetProfile,
-  ParquetProfilePayload,
-} from "@/common/parquetProfileTypes";
 import type { ParquetSearchData, ParquetSearchProgress } from "@/common/parquetSearchTypes";
 import { MAX_MEDIA_SAVE_BYTES, type MediaSaveResult } from "@/common/mediaSaveTypes";
 import { candidateBytes, type MediaCandidate } from "./parquetMedia.ts";
 import { sendMediaSave } from "../../util/mediaSave";
-import { emptyShareOf } from "@/common/parquetProfileTypes";
 import { ParquetSession, type PagingSnapshot } from "./parquetSession.ts";
 import { describeParquetFailure, findOversizedDictionary } from "./parquetError.ts";
-import {
-  openParquetFile,
-  type ParquetColumnInfo,
-  type ParquetFileInfo,
-} from "@/common/parquetReader";
+import { openParquetFile, type ParquetFileInfo } from "@/common/parquetReader";
 import { parquetAntdTheme } from "./parquetAntdTheme.ts";
 import {
   DETAIL_HEIGHT_DEFAULT,
@@ -49,11 +34,6 @@ import { loadPersistedRow } from "./parquetPersistence.ts";
 import { loadParquetUi, saveParquetUi } from "./parquetUiState.ts";
 import { chooseParquetChunkSize, createPrefetchBudget } from "./parquetChunking.ts";
 import { clearParquetLocalCaches } from "./parquetCacheStorage.ts";
-import {
-  loadParquetShares,
-  saveParquetShares,
-  type ParquetShareScope,
-} from "./parquetShareCache.ts";
 import { type CellCursor, type TableRow } from "./parquetCell.tsx";
 
 import ParquetTopBar from "./ParquetTopBar.tsx";
@@ -77,9 +57,8 @@ import {
 } from "./parquetPageFilter";
 import { useParquetRowFilters } from "./useParquetRowFilters.ts";
 import { useParquetPageData } from "./useParquetPageData.ts";
+import { useParquetProfile } from "./useParquetProfile.ts";
 
-/** Bound one batch request; a schema with hundreds of structured columns scans in clicks. */
-const STRUCTURED_SCAN_BATCH = 32;
 import { useParquetSearch, type ParquetSearchScope } from "./useParquetSearch.ts";
 import ParquetTable from "./ParquetTable.tsx";
 import { buildParquetColumns } from "./parquetColumns.tsx";
@@ -108,55 +87,6 @@ type ParquetOpenPayload = Pick<OfficeOpenMessage, "path" | "buffer" | "bufferBas
 function ParquetViewer({ dark }: { dark: boolean }) {
   const { message } = App.useApp();
   const [fileInfo, setFileInfo] = useState<ParquetFileInfo | null>(null);
-  /**
-   * The column profile, or null while it is unknown.
-   *
-   * It arrives from the host after the file opens (ADR-0020): the webview never reads the
-   * footer itself, and a failed profile simply leaves every row without a badge rather than
-   * showing a zero.
-   */
-  const [profile, setProfile] = useState<ParquetProfile | null>(null);
-  const profileRequest = useRef(new RequestGuard());
-  /**
-   * The column whose profile panel is docked above the bottom bar.
-   *
-   * One panel at a time; it closes when a cell is inspected, because both panels occupy the
-   * same slot and two of them would overlap.
-   */
-  const [profilePanel, setProfilePanel] = useState<{ column: ParquetColumnInfo } | null>(null);
-  const [columnScan, setColumnScan] = useState<ParquetColumnScan | null>(null);
-  /**
-   * Empty-share answers by column name. They outlive the panel: a scanned LIST keeps its share
-   * in the rail after the panel closes, and scanning another column must not erase it.
-   */
-  const [shares, setShares] = useState<Map<string, ParquetEmptyShare>>(() => new Map());
-  /** The ref is what the async handlers and the batch action read; state is for rendering. */
-  const sharesRef = useRef<Map<string, ParquetEmptyShare>>(new Map());
-  /** The document whose fingerprint the shares belong to; null means "do not cache". */
-  const shareScopeRef = useRef<ParquetShareScope | null>(null);
-  /** The rail-level batch scan: one request, bounded progress, cancel on close/document swap. */
-  const [structuredScan, setStructuredScan] = useState<{
-    loading: boolean;
-    scanned: number;
-    total: number;
-    error: string | null;
-  }>({ loading: false, scanned: 0, total: 0, error: null });
-  const emptyShareRequest = useRef(new RequestGuard());
-  const [scanLoading, setScanLoading] = useState(false);
-  const [scanError, setScanError] = useState<string | null>(null);
-  const scanRequest = useRef(new RequestGuard());
-
-  /**
-   * Merge scan answers into the rail and the persisted cache. The async message handlers are
-   * registered once, so they read `sharesRef` instead of closing over a stale map.
-   */
-  const commitShares = useCallback((incoming: Iterable<ParquetEmptyShare>) => {
-    const next = new Map(sharesRef.current);
-    for (const share of incoming) next.set(share.name, share);
-    sharesRef.current = next;
-    setShares(next);
-    saveParquetShares(shareScopeRef.current, [...next.values()]);
-  }, []);
   const [rowJump, setRowJump] = useState<number | null>(null);
   const [inspected, setInspected] = useState<{
     row: number;
@@ -314,6 +244,28 @@ function ParquetViewer({ dark }: { dark: boolean }) {
   /** Absolute row the footer jump aimed at, highlighted until the next navigation. */
   const [targetRow, setTargetRow] = useState<number | null>(null);
   const fileInfoRef = useRef<ParquetFileInfo | null>(null);
+  const clearInspectedForProfile = useCallback(() => setInspected(null), []);
+  const {
+    profile,
+    profilePanel,
+    columnScan,
+    shares,
+    structuredScan,
+    scanLoading,
+    scanError,
+    resetProfileForLoad,
+    loadShares,
+    requestProfile,
+    resetCaches,
+    dismissProfilePanel,
+    closeProfilePanel,
+    openProfilePanel,
+    startScan,
+    scanStructured,
+  } = useParquetProfile({
+    fileInfoRef,
+    onBeforeOpenProfile: clearInspectedForProfile,
+  });
 
   const { activeColumn, setActiveColumn, focusColumn, pinnedColumn, pinSide, clearPin } =
     useParquetColumnFocus({
@@ -368,13 +320,16 @@ function ParquetViewer({ dark }: { dark: boolean }) {
 
   // Keep the cursor in a ref as well as state: several keydowns can arrive before React
   // re-renders, and each one must move from the position the previous one reached.
-  const selectCell = useCallback((next: CellCursor | null) => {
-    cursorRef.current = next;
-    setCursor(next);
-    // Selecting a cell opens the value panel in the same dock the profile panel uses; close
-    // the profile here rather than in an effect, so the update has an event behind it.
-    setProfilePanel(null);
-  }, []);
+  const selectCell = useCallback(
+    (next: CellCursor | null) => {
+      cursorRef.current = next;
+      setCursor(next);
+      // Selecting a cell opens the value panel in the same dock the profile panel uses; close
+      // the profile here rather than in an effect, so the update has an event behind it.
+      dismissProfilePanel();
+    },
+    [dismissProfilePanel],
+  );
 
   // Every page change drops the inspector, the cursor and the jump highlight: they all
   // point at rows on the old page. `jumpToRow` re-sets the highlight right after this.
@@ -635,24 +590,7 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       setLoading(true);
       setError(null);
       setFileInfo(null);
-      setProfile(null);
-      // The shares belong to the document being left; drop them before the async open. A late
-      // reply from it is already rejected by the request guards.
-      sharesRef.current = new Map();
-      shareScopeRef.current = null;
-      setShares(new Map());
-      setStructuredScan({ loading: false, scanned: 0, total: 0, error: null });
-      // Everything the previous document asked the host is now unwanted. The profile request
-      // is only re-issued once this file has opened, so without this a late reply from the old
-      // file lands in the gap. The scan guard is cancelled too: today openProfilePanel also
-      // cancels it before showing anything, so this is defence in depth, not observable alone.
-      profileRequest.current.cancel();
-      scanRequest.current.cancel();
-      emptyShareRequest.current.cancel();
-      setProfilePanel(null);
-      setColumnScan(null);
-      setScanError(null);
-      setScanLoading(false);
+      resetProfileForLoad();
       fileInfoRef.current = null;
       sessionRef.current?.reset();
       sessionRef.current = null;
@@ -729,16 +667,11 @@ function ParquetViewer({ dark }: { dark: boolean }) {
                 mtimeMs: payload.mtimeMs,
               }
             : null;
-        shareScopeRef.current = shareScope;
-        const cachedShares = new Map(
-          loadParquetShares(shareScope).map((share) => [share.name, share]),
-        );
-        sharesRef.current = cachedShares;
-        setShares(cachedShares);
+        loadShares(shareScope);
         // Ask the host for the profile in the same turn the file opens. Request ids are
         // monotonic, so a reply that belongs to the previous document is ignored instead of
         // painting another file's null rates.
-        handler.emit("parquetProfile", { requestId: profileRequest.current.issue() });
+        requestProfile();
         // Come back to where this document was left. The page cannot be computed yet — a page
         // is a screenful, and this document has not been measured — so remember the row and let
         // the measuring effect turn it into a page. The new key is the per-file UI state; the
@@ -770,6 +703,9 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     },
     [
       clearPin,
+      loadShares,
+      requestProfile,
+      resetProfileForLoad,
       resetPage,
       resetRowFilters,
       resetSearch,
@@ -839,78 +775,13 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     return () => window.removeEventListener("keydown", onFind);
   }, []);
 
-  // Registered once: the webview bridge keeps one listener per event, so re-registering on
-  // every document would be a no-op at best.
-  useEffect(() => {
-    handler.on("parquetProfileData", (payload: ParquetProfilePayload | undefined) => {
-      if (!payload || !profileRequest.current.isCurrent(payload.requestId)) return;
-      profileRequest.current.settle(payload.requestId);
-      setProfile(payload.profile);
-    });
-  }, []);
-
-  useEffect(() => {
-    handler.on("parquetColumnScanData", (payload: ParquetColumnScanPayload | undefined) => {
-      if (!payload || !scanRequest.current.isCurrent(payload.requestId)) return;
-      scanRequest.current.settle(payload.requestId);
-      setScanLoading(false);
-      const scan = payload.scan;
-      if (scan) {
-        setColumnScan(scan);
-        // Keep the answer behind the panel: the rail shows the empty share from now on.
-        commitShares([emptyShareOf(scan)]);
-      } else {
-        setScanError(payload.error ?? "The scan failed.");
-      }
-    });
-  }, [commitShares]);
-
-  useEffect(() => {
-    handler.on(
-      "parquetEmptyShareScanProgress",
-      (payload: ParquetEmptyShareScanProgress | undefined) => {
-        if (!payload || !emptyShareRequest.current.isCurrent(payload.requestId)) return;
-        setStructuredScan((previous) => ({
-          ...previous,
-          loading: true,
-          scanned: payload.scanned,
-          total: payload.total,
-        }));
-      },
-    );
-    handler.on("parquetEmptyShareScanData", (payload: ParquetEmptyShareScanPayload | undefined) => {
-      if (!payload || !emptyShareRequest.current.isCurrent(payload.requestId)) return;
-      emptyShareRequest.current.settle(payload.requestId);
-      const shares = payload.shares;
-      if (!shares) {
-        setStructuredScan({
-          loading: false,
-          scanned: 0,
-          total: 0,
-          error: payload.error ?? "The scan failed.",
-        });
-        return;
-      }
-      commitShares(shares);
-      setStructuredScan({ loading: false, scanned: 0, total: 0, error: null });
-    });
-  }, [commitShares]);
-
   // Clear cache from the host: forget every disk-derived answer and go back to a clean top of
   // the file. The profile stays — it is footer metadata, not a cache, and re-asking would only
   // blank the rail until the reply.
   useEffect(() => {
     handler.on("clearParquetCache", () => {
       clearParquetLocalCaches();
-      sharesRef.current = new Map();
-      setShares(new Map());
-      setStructuredScan({ loading: false, scanned: 0, total: 0, error: null });
-      emptyShareRequest.current.cancel();
-      scanRequest.current.cancel();
-      setProfilePanel(null);
-      setColumnScan(null);
-      setScanError(null);
-      setScanLoading(false);
+      resetCaches();
       setFieldFilter("");
       setSearchScope("all");
       setSelectedColumns([]);
@@ -929,97 +800,7 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       setSiderWidth(SIDER_DEFAULT);
       setCacheEpoch((value) => value + 1);
     });
-  }, [clearPin, resetPage, resetSearch, selectCell, setActiveColumn, setSiderWidth]);
-
-  /**
-   * Esc closes the panel and puts focus back on the field row that opened it.
-   *
-   * The row is found by `data-column` rather than through a ref map: the schema list owns its
-   * own roving focus, and handing it a map of 60 refs to save one query is not a trade worth
-   * making.
-   */
-  const closeProfilePanel = useCallback(() => {
-    const name = profilePanel?.column.name;
-    // Nobody is waiting for the scan any more; a late reply must not fill the next panel.
-    scanRequest.current.cancel();
-    setProfilePanel(null);
-    setColumnScan(null);
-    setScanError(null);
-    setScanLoading(false);
-    if (!name) return;
-    const row = Array.from(
-      document.querySelectorAll<HTMLElement>(".parquet-viewer__list-item"),
-    ).find((element) => element.dataset.column === name);
-    row?.focus();
-  }, [profilePanel]);
-
-  const startScan = useCallback((column: ParquetColumnInfo) => {
-    const requestId = scanRequest.current.issue();
-    setScanLoading(true);
-    setScanError(null);
-    setColumnScan(null);
-    handler.emit("parquetColumnScan", {
-      requestId,
-      name: column.name,
-      // Inline bytes have no host fingerprint to validate; the host scans but does not cache.
-      cacheable: shareScopeRef.current !== null,
-    });
-  }, []);
-
-  const openProfilePanel = useCallback(
-    (column: ParquetColumnInfo) => {
-      // The value panel docks in the same slot; one of them at a time.
-      setInspected(null);
-      // A scan still running for the previous column must not answer for this one: when this
-      // column has no statistics no new scan is issued, so nothing else would make it stale.
-      scanRequest.current.cancel();
-      setProfilePanel({ column });
-      setColumnScan(null);
-      setScanError(null);
-      const stats = profile?.columns.find((candidate) => candidate.name === column.name);
-      // The scan decodes, so it stays opt-in where there is nothing to lose by asking first:
-      // a file whose writer omitted statistics gets an explicit "Scan this column".
-      if (stats === undefined || stats.state === "missing") {
-        setScanLoading(false);
-        return;
-      }
-      startScan(column);
-    },
-    [profile, startScan],
-  );
-
-  useEffect(() => {
-    if (!profilePanel) return;
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      closeProfilePanel();
-    };
-    window.addEventListener("keydown", onEscape);
-    return () => window.removeEventListener("keydown", onEscape);
-  }, [profilePanel, closeProfilePanel]);
-
-  /**
-   * The rail's batch action: every structured column that has no share yet, in one request.
-   * The host keeps it to a bounded prefix and aborts the previous batch when this starts.
-   */
-  const scanStructured = useCallback(() => {
-    const info = fileInfoRef.current;
-    if (!info) return;
-    const names = info.columns
-      .filter((column) => column.nested && !sharesRef.current.has(column.name))
-      .slice(0, STRUCTURED_SCAN_BATCH)
-      .map((column) => column.name);
-    if (names.length === 0) return;
-    emptyShareRequest.current.cancel();
-    const requestId = emptyShareRequest.current.issue();
-    setStructuredScan({ loading: true, scanned: 0, total: 0, error: null });
-    handler.emit("parquetEmptyShareScan", {
-      requestId,
-      names,
-      cacheable: shareScopeRef.current !== null,
-    });
-  }, []);
+  }, [clearPin, resetCaches, resetPage, resetSearch, selectCell, setActiveColumn, setSiderWidth]);
 
   const jumpToRow = useCallback(
     (warnWhenEmpty = true) => {
