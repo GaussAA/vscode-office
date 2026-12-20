@@ -1,0 +1,197 @@
+@import "../../common/highlight.less";
+@import "../../common/motion.less";
+
+body:has(.parquet-app) {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.parquet-viewer {
+  /* Three surface levels (DESIGN.md). The mix moves toward the foreground, so `raised` reads
+     closer to the text than `surface` in both light and dark themes without a new colour. */
+  --pv-canvas: var(--vscode-editor-background, #1e1e1e);
+  --pv-surface: color-mix(in srgb, var(--vscode-foreground, #cccccc) 4%, var(--pv-canvas));
+  --pv-raised: color-mix(in srgb, var(--vscode-foreground, #cccccc) 8%, var(--pv-canvas));
+  --pv-fg: var(--vscode-foreground, #cccccc);
+  --pv-muted: var(--vscode-descriptionForeground, rgba(204, 204, 204, 0.72));
+  --pv-hover: var(--vscode-list-hoverBackground, rgba(90, 93, 94, 0.3));
+  --pv-active-bg: var(--vscode-list-activeSelectionBackground, #094771);
+  --pv-active-fg: var(--vscode-list-activeSelectionForeground, #ffffff);
+  --pv-accent: var(--vscode-button-background, #0e639c);
+  --pv-accent-hover: var(--vscode-button-hoverBackground, #1177bb);
+  --pv-focus: var(--vscode-focusBorder, #0078d4);
+  --pv-error: var(--vscode-errorForeground, #f48771);
+  --pv-link: var(--vscode-textLink-foreground, #3794ff);
+  --pv-json-key: var(--vscode-charts-purple, #b180d7);
+  --pv-control: color-mix(in srgb, var(--pv-fg) 8%, var(--pv-surface));
+  --pv-control-hover: color-mix(in srgb, var(--pv-fg) 13%, var(--pv-surface));
+  --pv-control-active: color-mix(in srgb, var(--pv-fg) 18%, var(--pv-surface));
+  --pv-row-alt: color-mix(in srgb, var(--pv-fg) 3.5%, var(--pv-canvas));
+  /* findMatchHighlightBackground is semi-transparent on purpose — VS Code paints it *over*
+     text. Mixing it again at 18% left roughly 6% effective opacity, so a matched row read as a
+     slightly luckier stripe instead of a hit. The opaque token is the right source; the fallback
+     is that same amber, flattened. */
+  --pv-row-match: color-mix(
+    in srgb,
+    var(--vscode-editor-findMatchBackground, #ea5c00) 26%,
+    var(--pv-canvas)
+  );
+  --pv-row-target: color-mix(in srgb, var(--pv-accent) 18%, var(--pv-canvas));
+  /* Search-hit identity is amber; the selected column stays blue. The column wash is the
+     weakest layer because it covers data, while the header edge and the text mark carry the
+     "here" signal. */
+  --pv-hit-column: color-mix(
+    in srgb,
+    var(--vscode-editor-findMatchBackground, #ea5c00) 13%,
+    var(--pv-canvas)
+  );
+  --pv-hit-column-header: color-mix(
+    in srgb,
+    var(--vscode-editor-findMatchBackground, #ea5c00) 24%,
+    var(--pv-canvas)
+  );
+  --pv-hit-edge: var(--vscode-editor-findMatchBackground, #ea5c00);
+  --pv-hit-mark-bg: var(--vscode-editor-findMatchBackground, #f2cc0c);
+  --pv-hit-mark-fg: #1b1b1b;
+  --pv-scroll-thumb: color-mix(in srgb, var(--pv-fg) 22%, transparent);
+  --pv-scroll-thumb-hover: color-mix(in srgb, var(--pv-fg) 38%, transparent);
+  --pv-type-bg: color-mix(in srgb, var(--pv-fg) 8%, transparent);
+  --pv-radius: 8px;
+  --pv-radius-sm: 6px;
+  --pv-font: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  --pv-mono: var(
+    --vscode-editor-font-family,
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    monospace
+  );
+  /* One host lookup per chart colour, then semantic aliases. Ten icon tokens previously repeated
+     the same four `var(--vscode-charts-*)` reads, so a colour change had to be made in several
+     places and could drift; the resolved values are unchanged. */
+  --pv-chart-blue: var(--vscode-charts-blue, #3794ff);
+  --pv-chart-yellow: var(--vscode-charts-yellow, #cca700);
+  --pv-chart-purple: var(--vscode-charts-purple, #b180d7);
+  --pv-chart-teal: var(--vscode-charts-teal, #4db6ac);
+  --pv-chart-red: var(--vscode-charts-red, #f14c4c);
+  --pv-chart-green: var(--vscode-charts-green, #89d185);
+  --pv-chart-orange: var(--vscode-charts-orange, #d18616);
+
+  --pv-icon-rows: var(--pv-chart-blue);
+  --pv-icon-columns: var(--pv-chart-yellow);
+  --pv-icon-author: var(--pv-chart-purple);
+  --pv-icon-schema: var(--pv-chart-teal);
+  --pv-icon-bool: var(--pv-chart-red);
+  --pv-icon-numeric: var(--pv-chart-blue);
+  --pv-icon-string: var(--pv-chart-green);
+  --pv-icon-datetime: var(--pv-chart-purple);
+  --pv-icon-structure: var(--pv-chart-teal);
+  --pv-icon-field: var(--pv-chart-orange);
+
+  /* The selected column's tint (Signal Blue is the documented hue source). These are mix
+     percentages so the light theme can cap the body wash: at the dark theme's 14% the green
+     STRING text falls under the 4.5:1 floor, so light uses 8% and lets the header and the
+     schema row carry the emphasis. */
+  --pv-column-tint: 14%;
+  --pv-column-tint-hover: 20%;
+  --pv-column-tint-header: 20%;
+  --pv-field-tint: 16%;
+  --pv-field-tint-hover: 20%;
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-height: 100vh;
+  color: var(--pv-fg);
+  background: var(--pv-canvas);
+  font-family: var(--pv-font);
+  font-size: var(--vscode-font-size, 13px);
+  overflow: hidden;
+  scrollbar-color: var(--pv-scroll-thumb) transparent;
+}
+
+/* Chart colours are tuned for graphics on both themes; text at 12px needs more weight
+   against white. These overrides keep the same hue families with normal-text contrast. */
+.parquet-viewer--light {
+  --pv-cell-numeric: #0451a5;
+  /* One step darker than the shared light palette: these two are the colours whose 12px
+     text sits on the 14% selected-column tint, where #2e7d32/#9a5b00 measured 4.17/4.41:1. */
+  --pv-cell-string: #276f2b;
+  --pv-cell-bool: #915400;
+  --pv-cell-datetime: #6f2d8a;
+  --pv-link: #006ab1;
+  --pv-json-key: #6f2d8a;
+  --pv-error: #b00000;
+  /* The label layer (10–10.5px headers, 9.5px type badges) measured 3.5–4.0:1 against the
+     light theme's descriptionForeground, which is tuned for 13px body text. Labels are the
+     smallest type in the surface and carry the most semantics, so they get their own value. */
+  --pv-muted: #5c5c5c;
+  /* Same 14% as the dark theme now that the string/bool text is one step darker. Hover
+     does not darken further: link text on a 20% mix would fall to 4.2:1. */
+  --pv-column-tint: 14%;
+  --pv-column-tint-hover: 14%;
+  /* The field row's link text on its own tint is 4.63:1 at 14%. */
+  --pv-field-tint: 14%;
+  --pv-field-tint-hover: 14%;
+}
+
+.parquet-viewer *,
+.parquet-viewer *::before,
+.parquet-viewer *::after {
+  scrollbar-color: var(--pv-scroll-thumb) transparent;
+}
+
+.parquet-viewer ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.parquet-viewer ::-webkit-scrollbar-track,
+.parquet-viewer ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.parquet-viewer ::-webkit-scrollbar-thumb {
+  min-height: 32px;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-color: var(--pv-scroll-thumb);
+  background-clip: padding-box;
+}
+
+.parquet-viewer ::-webkit-scrollbar-thumb:hover {
+  background-color: var(--pv-scroll-thumb-hover);
+}
+
+.parquet-viewer ::selection {
+  color: var(--pv-active-fg);
+  background: color-mix(in srgb, var(--pv-accent) 55%, transparent);
+}
+
+.parquet-viewer input[type="checkbox"],
+.parquet-viewer input[type="radio"] {
+  accent-color: var(--pv-accent);
+}
+
+.parquet-icon {
+  flex-shrink: 0;
+  font-size: 13px;
+  line-height: 1;
+
+  &--rows {
+    color: var(--pv-icon-rows);
+  }
+  &--columns {
+    color: var(--pv-icon-columns);
+  }
+  &--author {
+    color: var(--pv-icon-author);
+  }
+  &--schema {
+    color: var(--pv-icon-schema);
+  }
+}

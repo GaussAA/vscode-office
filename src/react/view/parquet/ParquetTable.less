@@ -1,0 +1,507 @@
+@import "../../common/motion.less";
+
+.parquet-viewer__table-wrap {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  outline: none;
+
+  &:focus-visible {
+    outline: 1px solid var(--pv-focus);
+    outline-offset: -1px;
+  }
+
+  /* antd 6 renders the loading wrapper as `.ant-spin`; `.ant-spin-nested-loading` is the antd 4/5
+     name and no longer matches. Missing either one silently breaks the whole height chain: a
+     percentage height below an `auto` parent resolves to the content, so the table grew to
+     917px inside a 940px container and the leftover showed as an empty band above the bottom
+     bar. Both names are kept so an antd upgrade cannot reintroduce the gap. */
+  .ant-table-wrapper,
+  .ant-spin,
+  .ant-spin-nested-loading,
+  .ant-spin-container,
+  .ant-table,
+  .ant-table-container {
+    height: 100%;
+  }
+
+  .ant-table-body {
+    overflow: auto !important;
+    scrollbar-gutter: stable;
+  }
+
+  .ant-table {
+    color: var(--pv-fg);
+    background: transparent;
+    font-size: 12px;
+    /* The grid now fills the viewport, so the data can stop short of the bottom (a short page, the
+       last page, or the remainder of a whole-row page). That tail is the same `--pv-canvas` as the
+       cells, which left it reading as one more empty row; a hairline at the grid's bottom edge
+       says where the table ends instead. `box-shadow` rather than `border`: a border would change
+       the measured height that decides how many rows fit. */
+    box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--pv-fg) 12%, transparent);
+  }
+
+  .ant-table-header {
+    background: var(--pv-surface);
+  }
+
+  .ant-table-thead > tr > th {
+    /* Anchor for the column resizer. */
+    position: relative;
+    padding: 8px 12px !important;
+    border: 0 !important;
+    color: var(--pv-muted) !important;
+    background: var(--pv-surface) !important;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.045em;
+    text-transform: uppercase;
+
+    &::before {
+      display: none !important;
+    }
+  }
+
+  /* The body has two forms: a plain table (`tr > td`) and, above the virtual threshold, div
+     rows of `.ant-table-cell`. A rule that only names `td` silently loses its stripes, height
+     and row tints on exactly the files that need them most, so every row-level rule here
+     carries both forms. */
+  .ant-table-tbody > tr > td,
+  .ant-table-tbody-virtual .ant-table-cell {
+    padding: 6px 12px !important;
+    border: 0 !important;
+    color: var(--pv-fg);
+    background: var(--pv-canvas) !important;
+    font-family: var(--pv-mono);
+    font-size: 12px;
+    transition: background var(--motion-fast) var(--motion-ease);
+  }
+
+  .ant-table-tbody > tr.parquet-viewer__row--alt > td:not(.parquet-viewer__column--active),
+  .ant-table-tbody-virtual
+    .ant-table-row.parquet-viewer__row--alt
+    .ant-table-cell:not(.parquet-viewer__column--active) {
+    background: var(--pv-row-alt) !important;
+  }
+
+  .ant-table-tbody > tr:hover > td,
+  .ant-table-tbody > tr.ant-table-row-hover > td,
+  .ant-table-tbody-virtual .ant-table-row:hover .ant-table-cell,
+  .ant-table-cell-row-hover {
+    background: var(--pv-hover) !important;
+  }
+
+  .ant-table-tbody > tr.parquet-viewer__row--match > td,
+  .ant-table-tbody-virtual .ant-table-row.parquet-viewer__row--match .ant-table-cell {
+    background: var(--pv-row-match) !important;
+  }
+
+  /* A row accent survives the cell backgrounds and makes a hit findable while skimming. */
+  .ant-table-tbody > tr.parquet-viewer__row--match > td:first-child,
+  .ant-table-tbody-virtual .ant-table-row.parquet-viewer__row--match .ant-table-cell:first-child,
+  .ant-table-tbody > tr.parquet-viewer__row--target > td:first-child,
+  .ant-table-tbody-virtual .ant-table-row.parquet-viewer__row--target .ant-table-cell:first-child {
+    box-shadow: inset 3px 0 0 var(--pv-hit-edge);
+  }
+
+  .ant-table-tbody > tr.parquet-viewer__row--target > td,
+  .ant-table-tbody-virtual .ant-table-row.parquet-viewer__row--target .ant-table-cell {
+    background: var(--pv-row-target) !important;
+  }
+
+  /* The schema click leaves a column tint behind; clicking the same field again removes it. */
+  .ant-table-thead > tr > th.parquet-viewer__column--active {
+    color: var(--pv-fg) !important;
+    background: color-mix(
+      in srgb,
+      var(--pv-link) var(--pv-column-tint-header),
+      var(--pv-surface)
+    ) !important;
+  }
+
+  .ant-table-tbody > tr > td.parquet-viewer__column--active,
+  .ant-table-tbody-virtual .ant-table-cell.parquet-viewer__column--active {
+    background: color-mix(
+      in srgb,
+      var(--pv-link) var(--pv-column-tint),
+      var(--pv-canvas)
+    ) !important;
+  }
+
+  .ant-table-tbody > tr:hover > td.parquet-viewer__column--active,
+  .ant-table-tbody > tr.ant-table-row-hover > td.parquet-viewer__column--active,
+  .ant-table-tbody-virtual .ant-table-row:hover .ant-table-cell.parquet-viewer__column--active {
+    background: color-mix(
+      in srgb,
+      var(--pv-link) var(--pv-column-tint-hover),
+      var(--pv-canvas)
+    ) !important;
+  }
+
+  .ant-table-thead > tr > th.parquet-viewer__column--hit {
+    color: var(--pv-fg) !important;
+    background: var(--pv-hit-column-header) !important;
+    box-shadow: inset 0 -2px 0 var(--pv-hit-edge);
+  }
+
+  .ant-table-thead > tr > th.parquet-viewer__column--active.parquet-viewer__column--hit {
+    background: color-mix(
+      in srgb,
+      var(--pv-hit-edge) 22%,
+      color-mix(in srgb, var(--pv-link) var(--pv-column-tint-header), var(--pv-surface))
+    ) !important;
+  }
+
+  /* Keep the row tint dominant: the column wash is only for rows that are not already a
+     stronger match/target surface. */
+  .ant-table-tbody-virtual
+    .ant-table-row:not(.parquet-viewer__row--match):not(.parquet-viewer__row--target)
+    .ant-table-cell.parquet-viewer__column--hit,
+  .ant-table-tbody
+    > tr:not(.parquet-viewer__row--match):not(.parquet-viewer__row--target)
+    > td.parquet-viewer__column--hit {
+    background: var(--pv-hit-column) !important;
+  }
+
+  .parquet-viewer__hit-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+  }
+
+  .parquet-viewer__column-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .parquet-viewer__column-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .parquet-viewer__header-filter {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 20px;
+    height: 20px;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--pv-muted);
+    opacity: 0.65;
+    cursor: pointer;
+  }
+
+  .parquet-viewer__header-filter:hover,
+  .parquet-viewer__header-filter:focus-visible {
+    opacity: 1;
+    background: var(--pv-control-hover);
+    color: var(--pv-fg);
+  }
+
+  .parquet-viewer__header-filter--active {
+    opacity: 1;
+    color: var(--pv-hit-edge);
+  }
+
+  .parquet-viewer__header-filter:focus-visible {
+    outline: 1px solid var(--pv-focus);
+    outline-offset: 1px;
+  }
+
+  .parquet-viewer__pin-indicator {
+    flex: 0 0 auto;
+    font-size: 11px;
+    color: var(--pv-hit-edge);
+  }
+
+  .parquet-viewer__hit-dot {
+    width: 6px;
+    height: 6px;
+    flex: 0 0 6px;
+    border-radius: 50%;
+    background: var(--pv-hit-edge);
+    box-shadow: 0 0 0 1px var(--pv-canvas);
+  }
+
+  .parquet-viewer__hit {
+    padding: 0 1px;
+    border-radius: 2px;
+    color: var(--pv-hit-mark-fg);
+    background: var(--pv-hit-mark-bg);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--pv-hit-edge) 70%, transparent);
+  }
+
+  /* A pinned column has to be opaque: sticky paints it over the column it just covered.
+     These are only the neutral cells; active/hit/match/target and hover get their own,
+     more specific layer below, so a stripe cannot repaint a highlighted column. */
+  .ant-table-thead
+    > tr
+    > th.parquet-viewer__column--pinned.ant-table-cell-fix-start:where(
+      :not(.parquet-viewer__column--active):not(.parquet-viewer__column--hit)
+    ),
+  .ant-table-tbody-virtual
+    .ant-table-row:where(:not(.parquet-viewer__row--match):not(.parquet-viewer__row--target))
+    .ant-table-cell.parquet-viewer__column--pinned.ant-table-cell-fix-start:where(
+      :not(.parquet-viewer__column--active):not(.parquet-viewer__column--hit)
+    ),
+  .ant-table-tbody
+    > tr:where(:not(.parquet-viewer__row--match):not(.parquet-viewer__row--target))
+    > td.parquet-viewer__column--pinned.ant-table-cell-fix-start:where(
+      :not(.parquet-viewer__column--active):not(.parquet-viewer__column--hit)
+    ) {
+    background: var(--pv-surface) !important;
+    box-shadow:
+      inset -1px 0 0 var(--pv-hit-edge),
+      8px 0 10px -10px rgb(0 0 0 / 55%);
+  }
+
+  .ant-table-thead
+    > tr
+    > th.parquet-viewer__column--pinned.ant-table-cell-fix-end:where(
+      :not(.parquet-viewer__column--active):not(.parquet-viewer__column--hit)
+    ),
+  .ant-table-tbody-virtual
+    .ant-table-row:where(:not(.parquet-viewer__row--match):not(.parquet-viewer__row--target))
+    .ant-table-cell.parquet-viewer__column--pinned.ant-table-cell-fix-end:where(
+      :not(.parquet-viewer__column--active):not(.parquet-viewer__column--hit)
+    ),
+  .ant-table-tbody
+    > tr:where(:not(.parquet-viewer__row--match):not(.parquet-viewer__row--target))
+    > td.parquet-viewer__column--pinned.ant-table-cell-fix-end:where(
+      :not(.parquet-viewer__column--active):not(.parquet-viewer__column--hit)
+    ) {
+    background: var(--pv-surface) !important;
+    box-shadow:
+      inset 1px 0 0 var(--pv-hit-edge),
+      -8px 0 10px -10px rgb(0 0 0 / 55%);
+  }
+
+  .ant-table-thead > tr > th.parquet-viewer__column--pinned.parquet-viewer__column--active {
+    background: color-mix(
+      in srgb,
+      var(--pv-link) var(--pv-column-tint-header),
+      var(--pv-surface)
+    ) !important;
+  }
+
+  .ant-table-tbody-virtual
+    .ant-table-row:where(:not(.parquet-viewer__row--match):not(.parquet-viewer__row--target))
+    .ant-table-cell.parquet-viewer__column--pinned.parquet-viewer__column--active,
+  .ant-table-tbody
+    > tr:where(:not(.parquet-viewer__row--match):not(.parquet-viewer__row--target))
+    > td.parquet-viewer__column--pinned.parquet-viewer__column--active {
+    background: color-mix(
+      in srgb,
+      var(--pv-link) var(--pv-column-tint),
+      var(--pv-canvas)
+    ) !important;
+  }
+
+  .ant-table-tbody-virtual
+    .ant-table-row:hover
+    .ant-table-cell.parquet-viewer__column--pinned.parquet-viewer__column--active,
+  .ant-table-tbody > tr:hover > td.parquet-viewer__column--pinned.parquet-viewer__column--active {
+    background: color-mix(
+      in srgb,
+      var(--pv-link) var(--pv-column-tint-hover),
+      var(--pv-canvas)
+    ) !important;
+  }
+
+  .ant-table-tbody
+    > tr.parquet-viewer__row--alt:where(
+      :not(.parquet-viewer__row--match):not(.parquet-viewer__row--target)
+    )
+    > td.parquet-viewer__column--pinned:not(.parquet-viewer__column--active):not(
+      .parquet-viewer__column--hit
+    ),
+  .ant-table-tbody-virtual
+    .ant-table-row.parquet-viewer__row--alt:where(
+      :not(.parquet-viewer__row--match):not(.parquet-viewer__row--target)
+    )
+    .ant-table-cell.parquet-viewer__column--pinned:not(.parquet-viewer__column--active):not(
+      .parquet-viewer__column--hit
+    ) {
+    background: var(--pv-row-alt) !important;
+  }
+
+  .ant-table-cell-fix-start,
+  .ant-table-cell-fix-end {
+    background: var(--pv-canvas) !important;
+  }
+
+  .ant-table-tbody
+    > tr.parquet-viewer__row--alt:where(
+      :not(.parquet-viewer__row--match):not(.parquet-viewer__row--target)
+    )
+    > td.ant-table-cell-fix-start:not(.parquet-viewer__column--active):not(
+      .parquet-viewer__column--hit
+    ),
+  .ant-table-tbody
+    > tr.parquet-viewer__row--alt:where(
+      :not(.parquet-viewer__row--match):not(.parquet-viewer__row--target)
+    )
+    > td.ant-table-cell-fix-end:not(.parquet-viewer__column--active):not(
+      .parquet-viewer__column--hit
+    ),
+  .ant-table-tbody-virtual
+    .ant-table-row.parquet-viewer__row--alt:where(
+      :not(.parquet-viewer__row--match):not(.parquet-viewer__row--target)
+    )
+    .ant-table-cell.ant-table-cell-fix-start:not(.parquet-viewer__column--active):not(
+      .parquet-viewer__column--hit
+    ),
+  .ant-table-tbody-virtual
+    .ant-table-row.parquet-viewer__row--alt:where(
+      :not(.parquet-viewer__row--match):not(.parquet-viewer__row--target)
+    )
+    .ant-table-cell.ant-table-cell-fix-end:not(.parquet-viewer__column--active):not(
+      .parquet-viewer__column--hit
+    ) {
+    background: var(--pv-row-alt) !important;
+  }
+
+  .ant-table-tbody-virtual
+    .ant-table-row:hover:where(:not(.parquet-viewer__row--match):not(.parquet-viewer__row--target))
+    .ant-table-cell.parquet-viewer__column--pinned:not(.parquet-viewer__column--active):not(
+      .parquet-viewer__column--hit
+    ),
+  .ant-table-tbody
+    > tr:hover:where(:not(.parquet-viewer__row--match):not(.parquet-viewer__row--target))
+    > td.parquet-viewer__column--pinned:not(.parquet-viewer__column--active):not(
+      .parquet-viewer__column--hit
+    ) {
+    background: var(--pv-hover) !important;
+  }
+
+  .ant-table-placeholder > td,
+  .ant-table-placeholder:hover > td {
+    background: var(--pv-canvas) !important;
+    border: 0 !important;
+  }
+
+  .ant-empty-description {
+    color: var(--pv-muted);
+  }
+}
+
+.parquet-viewer__index-cell {
+  color: var(--pv-muted) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.parquet-viewer__cell {
+  display: block;
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pv-fg);
+  line-height: 22px;
+}
+
+.parquet-viewer__cell--numeric {
+  margin-left: auto;
+  color: var(--pv-cell-numeric, var(--vscode-charts-blue, #4ea1ff));
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.parquet-viewer__cell--string {
+  color: var(--pv-cell-string, var(--vscode-charts-green, #89d185));
+}
+
+.parquet-viewer__cell--bool-true {
+  color: var(--pv-cell-bool, var(--vscode-charts-orange, #f0a45e));
+}
+
+.parquet-viewer__cell--bool-false {
+  color: var(--pv-muted);
+}
+
+.parquet-viewer__cell--datetime {
+  color: var(--pv-cell-datetime, var(--vscode-charts-purple, #c586c0));
+}
+
+.parquet-viewer__cell--null {
+  color: var(--vscode-disabledForeground, #8a8a8a);
+  font-style: italic;
+}
+
+.parquet-viewer__cell--link {
+  color: var(--pv-link);
+}
+
+.parquet-viewer__cell-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration-color: currentColor;
+    text-decoration-thickness: 1.5px;
+  }
+}
+
+.parquet-viewer__cell--json {
+  color: var(--pv-fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.parquet-viewer__cell--media {
+  color: var(--pv-link);
+}
+
+.parquet-viewer__json-token--punct {
+  color: var(--pv-muted);
+}
+
+.parquet-viewer__json-token--space {
+  color: inherit;
+}
+
+.parquet-viewer__json-token--key {
+  color: var(--pv-json-key);
+}
+
+.parquet-viewer__json-token--string {
+  color: var(--pv-cell-string, var(--vscode-charts-green, #89d185));
+}
+
+.parquet-viewer__json-token--number {
+  color: var(--pv-cell-numeric, var(--vscode-charts-blue, #4ea1ff));
+}
+
+.parquet-viewer__json-token--boolean {
+  color: var(--pv-cell-bool, var(--vscode-charts-orange, #f0a45e));
+}
+
+.parquet-viewer__json-token--null,
+.parquet-viewer__json-token--ellipsis {
+  color: var(--pv-muted);
+  font-style: italic;
+}
+
+.parquet-viewer__cell--cursor,
+.parquet-viewer__cell:focus-visible {
+  outline: 1px solid var(--pv-focus);
+  outline-offset: -1px;
+  border-radius: 3px;
+}
