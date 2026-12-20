@@ -13,6 +13,8 @@ export default {
     loading: "Loading...",
     officeViewer: "Office Viewer",
     editInVscode: "Edit In VS Code",
+    markdownTruncated:
+      "Markdown rendered for the first {max} characters; use Copy for the full text.",
   },
   git: {
     loading: "Loading Git History...",
@@ -218,8 +220,6 @@ export default {
     inspectFormatted: "Formatted",
     inspectRaw: "Raw",
     inspectMarkdown: "Markdown",
-    markdownTruncated:
-      "Markdown rendered for the first {max} characters; use Copy for the full text.",
     inspectMeta: "row {row} · {chars} chars · {bytes} bytes",
     cappedSuffix: " · stopped at {max}",
     invalidRow: "Enter a valid row number",

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { jsonPrettyText, jsonPreviewText, tokenizeJson } from "@/react/view/parquet/parquetPreview";
+import { jsonPrettyText, jsonPreviewText } from "@/react/view/parquet/parquetPreview";
+import { tokenizeJson } from "@/react/util/jsonTokens";
 
 test("parquet preview: JSON list strings become canonical JSON", () => {
   assert.equal(jsonPreviewText('["alpha", "beta"]'), '["alpha","beta"]');

@@ -8,14 +8,16 @@ import type { DataNode } from "antd/es/tree";
 import type { JsonlEntryDetail } from "../../../common/jsonlTypes.ts";
 import { JSONL_MAX_LINE_BYTES } from "../../../common/jsonlTypes.ts";
 import { embeddedImageBytes, parseEmbeddedImage } from "../../../common/embeddedImage.ts";
+import { looksLikeMarkdown } from "@/common/markdownDetect";
 import { MAX_MEDIA_SAVE_BYTES, type MediaSaveResult } from "../../../common/mediaSaveTypes.ts";
-import { SUMMARY_CHARS } from "../../../common/recordConstants.ts";
+import { SUMMARY_CHARS, VALUE_PANEL_MAX_CHARS } from "../../../common/recordConstants.ts";
 import {
   AUTO_EXPAND_LIMIT,
   EXPAND_ALL_CONFIRM,
   ROW_HEIGHT,
   buildEntryModel,
   formatBytes,
+  fullValueText,
   isComposite,
   jsonText,
   makePathKey,
@@ -39,6 +41,7 @@ import {
 import { MOTION_BASE_MS, MOTION_FAST_MS, motionEnabled } from "../../util/motion.ts";
 import { sendMediaSave } from "../../util/mediaSave.ts";
 import { handler } from "../../util/vscode.ts";
+import { JSON_CONTAINER_PARSE_MAX_CHARS } from "../../util/jsonTokens.ts";
 
 export type DetailMode = "tree" | "raw";
 
@@ -185,6 +188,27 @@ export default function EntryDetail({
   );
   const image =
     selection && typeof selection.value === "string" ? parseEmbeddedImage(selection.value) : null;
+  const markdown =
+    selection?.source === "value" &&
+    typeof selection.value === "string" &&
+    !image &&
+    looksLikeMarkdown(selection.value);
+  const jsonValue = useMemo(() => {
+    if (selection?.source !== "value" || image || markdown) return null;
+    const value = selection.value;
+    if (value && typeof value === "object") return value;
+    if (typeof value !== "string" || value.length > JSON_CONTAINER_PARSE_MAX_CHARS) {
+      return null;
+    }
+    const trimmed = value.trim();
+    if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return null;
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch {
+      return null;
+    }
+  }, [image, markdown, selection]);
   const selectionKey = selection ? `${index}:${selection.source}:${selection.panelPath}` : "";
   const saveImage = useCallback(async () => {
     if (!selection || typeof selection.value !== "string" || !image) return;
@@ -238,6 +262,11 @@ export default function EntryDetail({
   const panelText = useMemo(
     () => (valueOpen && selection ? readPanel(selection) : null),
     [valueOpen, selection],
+  );
+  const jsonPanelText = useMemo(
+    () =>
+      valueOpen && jsonValue !== null ? fullValueText(jsonValue, VALUE_PANEL_MAX_CHARS) : null,
+    [jsonValue, valueOpen],
   );
   const valueChars = panelText?.chars ?? (selection ? collapsedChars(selection) : null);
 
@@ -564,6 +593,8 @@ export default function EntryDetail({
       toggleRef={toggleRef}
       onToggle={toggleValue}
       image={image}
+      markdown={markdown}
+      jsonText={jsonPanelText}
       imageUrl={image && typeof selection.value === "string" ? selection.value : null}
       onSaveImage={image ? saveImage : null}
       saveNotice={image ? saveNotice : null}

@@ -991,4 +991,113 @@ export default [
       );
     },
   },
+  {
+    name: "jsonl-markdown-value",
+    async run({ page, base }) {
+      await openJsonl(page, base, "dark", "&markdown=1");
+      await jumpJsonl(page, 18);
+      await page.evaluate(`(() => {
+        const row = [...document.querySelectorAll('.jsonl-detail__tree .ant-tree-treenode')]
+          .find((node) => node.innerText.startsWith('readme'));
+        row?.querySelector('.ant-tree-node-content-wrapper')
+          ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      })()`);
+      const bar = await page.waitFor(`!!document.querySelector('.jsonl-valuebar__toggle')`);
+      expect(bar, "selecting the Markdown value did not show the value bar");
+      await page.evaluate(`document.querySelector('.jsonl-valuebar__toggle')?.click()`);
+      const rendered = await page.waitFor(
+        `!!document.querySelector('.jsonl-valuebar__markdown-body h1')`,
+      );
+      expect(rendered, "the JSONL value panel did not render Markdown");
+      const state = json(
+        await page.evaluate(`JSON.stringify((() => {
+          const body = document.querySelector('.jsonl-valuebar__markdown-body');
+          return {
+            heading: body?.querySelector('h1')?.innerText ?? null,
+            bold: body?.querySelector('strong')?.innerText ?? null,
+            link: body?.querySelector('a[href="https://example.com/docs"]')?.innerText ?? null,
+            badLink: !!body?.querySelector('a[href^="javascript:"]'),
+            remoteImage: body?.querySelector('.jsonl-valuebar__markdown-image-link')?.innerText ?? null,
+            image: !!body?.querySelector('img'),
+            unsafeAttr: !!body?.querySelector('[onclick]'),
+            xss: !!window.__jsonlMarkdownXss,
+            rawVisible: !!document.querySelector('.jsonl-valuebar__scroll'),
+          };
+        })())`),
+      );
+      expect(state.heading === "JSONL README", `Markdown heading: ${state.heading}`);
+      expect(state.bold === "bold", `Markdown strong text: ${state.bold}`);
+      expect(state.link === "docs", `safe Markdown link: ${state.link}`);
+      expect(!state.badLink, "javascript: link survived sanitization");
+      expect(
+        state.remoteImage === "[Image: remote]",
+        `remote image was not replaced with a link: ${state.remoteImage}`,
+      );
+      expect(!state.image, "a remote Markdown image survived as an img");
+      expect(!state.unsafeAttr, "an event handler survived sanitization");
+      expect(!state.xss, "Markdown executed inline script");
+      expect(!state.rawVisible, "Formatted mode still rendered the raw chunks");
+
+      await page.evaluate(`(() => {
+        const tabs = [...document.querySelectorAll('.jsonl-valuebar__views [role="tab"]')];
+        tabs.find((tab) => tab.textContent.trim() === 'Raw')?.click();
+      })()`);
+      const raw = await page.waitFor(
+        `!!document.querySelector('.jsonl-valuebar__scroll')
+          && (document.querySelector('.jsonl-valuebar__scroll')?.innerText.includes('# JSONL README') ?? false)`,
+      );
+      expect(raw, "Raw tab did not show the Markdown source");
+      return "JSONL value panel renders sanitized Markdown with a Raw tab";
+    },
+  },
+  {
+    name: "jsonl-json-value",
+    async run({ page, base }) {
+      await openJsonl(page, base);
+      await jumpJsonl(page, 1);
+      await page.evaluate(`(() => {
+        const row = [...document.querySelectorAll('.jsonl-detail__tree .ant-tree-treenode')]
+          .find((node) => node.innerText.startsWith('user'));
+        row?.querySelector('.ant-tree-node-content-wrapper')
+          ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      })()`);
+      const bar = await page.waitFor(`!!document.querySelector('.jsonl-valuebar__toggle')`);
+      expect(bar, "selecting a JSON object did not show the value bar");
+      await page.evaluate(`document.querySelector('.jsonl-valuebar__toggle')?.click()`);
+      const highlighted = await page.waitFor(
+        `!!document.querySelector('.jsonl-valuebar__json-token--key')
+          && !!document.querySelector('.jsonl-valuebar__json-token--string')`,
+      );
+      expect(highlighted, "the JSON container was not syntax-highlighted");
+      const state = json(
+        await page.evaluate(`JSON.stringify((() => {
+          const formatted = [...document.querySelectorAll('.jsonl-valuebar__views [role="tab"]')]
+            .find((tab) => tab.textContent.trim() === 'Formatted');
+          return {
+            keyTokens: document.querySelectorAll('.jsonl-valuebar__json-token--key').length,
+            stringTokens: document.querySelectorAll('.jsonl-valuebar__json-token--string').length,
+            formattedSelected: formatted?.getAttribute('aria-selected') ?? null,
+            text: document.querySelector('.jsonl-valuebar__scroll')?.innerText ?? '',
+            rawChunks: document.querySelectorAll('.jsonl-valuebar__chunk').length,
+          };
+        })())`),
+      );
+      expect(state.keyTokens > 0, "no key tokens in the formatted JSON");
+      expect(state.stringTokens > 0, "no string tokens in the formatted JSON");
+      expect(state.formattedSelected === "true", "Formatted tab is not selected by default");
+      expect(
+        state.text.includes('"name"') && state.text.includes('"alpha"'),
+        "formatted JSON text is wrong",
+      );
+      expect(state.rawChunks === 0, "Formatted JSON still rendered raw chunks");
+
+      await page.evaluate(`(() => {
+        const tabs = [...document.querySelectorAll('.jsonl-valuebar__views [role="tab"]')];
+        tabs.find((tab) => tab.textContent.trim() === 'Raw')?.click();
+      })()`);
+      const raw = await page.waitFor(`!!document.querySelector('.jsonl-valuebar__chunk')`);
+      expect(raw, "Raw tab did not show the plain JSON chunks");
+      return "JSONL value panel syntax-highlights JSON containers with a Raw tab";
+    },
+  },
 ];

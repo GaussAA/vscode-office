@@ -13,6 +13,7 @@ export default {
     loading: "載入中...",
     officeViewer: "Office 檢視器",
     editInVscode: "在 VS Code 中編輯",
+    markdownTruncated: "Markdown 僅渲染前 {max} 個字元；完整內容請用複製。",
   },
   git: {
     loading: "正在載入 Git 歷史記錄...",
@@ -212,7 +213,6 @@ export default {
     inspectFormatted: "格式化",
     inspectRaw: "原始",
     inspectMarkdown: "Markdown",
-    markdownTruncated: "Markdown 僅渲染前 {max} 個字元；完整內容請用複製。",
     inspectMeta: "第 {row} 列 · {chars} 字元 · {bytes} 位元組",
     cappedSuffix: " · 已停在 {max}",
     invalidRow: "請輸入有效行號",

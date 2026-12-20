@@ -2,6 +2,8 @@ import { $t } from "../../i18n/i18nConfig.ts";
 import { useMemo, useState, type RefObject } from "react";
 import type { EmbeddedImageInfo } from "@/common/embeddedImage";
 import { chunkText, formatBytes, type ValueText } from "./entryFormat.ts";
+import MarkdownContent from "../shared/MarkdownContent.tsx";
+import { JSON_PREVIEW_LIMIT, tokenizeJson } from "../../util/jsonTokens.ts";
 
 interface Props {
   path: string;
@@ -17,6 +19,10 @@ interface Props {
   onToggle: () => void;
   /** Parsed data URL info when the selected leaf is an inline raster image. */
   image: EmbeddedImageInfo | null;
+  /** A parsed string that reads as Markdown; Formatted renders it, Raw keeps the source. */
+  markdown: boolean;
+  /** Pretty JSON for a container or JSON-looking string; null for every other value. */
+  jsonText: ValueText | null;
   imageUrl: string | null;
   /** Save the selected inline image through the shared host dialog; null when unavailable. */
   onSaveImage?: (() => void) | null;
@@ -46,6 +52,8 @@ export default function EntryValuePanel({
   toggleRef,
   onToggle,
   image,
+  markdown,
+  jsonText,
   imageUrl,
   onSaveImage,
   saveNotice,
@@ -67,7 +75,33 @@ export default function EntryValuePanel({
     width?: number;
     height?: number;
   }>({ key: "", status: "loading" });
+  const [markdownView, setMarkdownView] = useState<{
+    key: string;
+    mode: "formatted" | "raw";
+  }>({ key: "", mode: "formatted" });
+  const [jsonView, setJsonView] = useState<{
+    key: string;
+    mode: "formatted" | "raw";
+  }>({ key: "", mode: "formatted" });
   const mode = image && view.key === viewKey ? view.mode : "image";
+  const markdownMode = markdown && markdownView.key === viewKey ? markdownView.mode : "formatted";
+  const jsonMode =
+    jsonText && jsonView.key === viewKey
+      ? jsonView.mode
+      : jsonText && jsonText.text.length <= JSON_PREVIEW_LIMIT
+        ? "formatted"
+        : "raw";
+  const jsonTokens = useMemo(
+    () =>
+      jsonText && jsonMode === "formatted"
+        ? tokenizeJson(jsonText.text, {
+            preserveWhitespace: true,
+            maxTokens: Number.POSITIVE_INFINITY,
+            maxChars: JSON_PREVIEW_LIMIT,
+          })
+        : null,
+    [jsonMode, jsonText],
+  );
   const original = zoom.key === viewKey && zoom.original;
   const loaded =
     imageState.key === viewKey ? imageState : { key: viewKey, status: "loading" as const };
@@ -135,6 +169,58 @@ export default function EntryValuePanel({
                 {dimensions} · {formatBytes(image.bytes)}
               </span>
             )}
+            {markdown && (
+              <div
+                className="jsonl-valuebar__views"
+                role="tablist"
+                aria-label={$t("parquet.inspectMarkdown")}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={markdownMode === "formatted"}
+                  className={`jsonl-valuebar__view${markdownMode === "formatted" ? " jsonl-valuebar__view--active" : ""}`}
+                  onClick={() => setMarkdownView({ key: viewKey, mode: "formatted" })}
+                >
+                  {$t("parquet.inspectMarkdown")}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={markdownMode === "raw"}
+                  className={`jsonl-valuebar__view${markdownMode === "raw" ? " jsonl-valuebar__view--active" : ""}`}
+                  onClick={() => setMarkdownView({ key: viewKey, mode: "raw" })}
+                >
+                  {$t("jsonl.raw")}
+                </button>
+              </div>
+            )}
+            {jsonText && (
+              <div
+                className="jsonl-valuebar__views"
+                role="tablist"
+                aria-label={$t("parquet.inspectFormatted")}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={jsonMode === "formatted"}
+                  className={`jsonl-valuebar__view${jsonMode === "formatted" ? " jsonl-valuebar__view--active" : ""}`}
+                  onClick={() => setJsonView({ key: viewKey, mode: "formatted" })}
+                >
+                  {$t("parquet.inspectFormatted")}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={jsonMode === "raw"}
+                  className={`jsonl-valuebar__view${jsonMode === "raw" ? " jsonl-valuebar__view--active" : ""}`}
+                  onClick={() => setJsonView({ key: viewKey, mode: "raw" })}
+                >
+                  {$t("jsonl.raw")}
+                </button>
+              </div>
+            )}
             {notice && <span className="jsonl-valuebar__notice">{notice}</span>}
             {image && onSaveImage && (
               <button type="button" className="jsonl-valuebar__save" onClick={onSaveImage}>
@@ -186,6 +272,26 @@ export default function EntryValuePanel({
                 </button>
               )}
             </div>
+          ) : jsonText && jsonMode === "formatted" && jsonTokens ? (
+            <div className="jsonl-valuebar__scroll" tabIndex={0}>
+              {jsonTokens.map((token, tokenIndex) => (
+                <span
+                  key={tokenIndex}
+                  className={`jsonl-valuebar__json-token jsonl-valuebar__json-token--${token.type}`}
+                >
+                  {token.text}
+                </span>
+              ))}
+            </div>
+          ) : markdown && markdownMode === "formatted" ? (
+            <MarkdownContent
+              source={panel.text}
+              className="jsonl-valuebar__markdown"
+              noteClassName="jsonl-valuebar__markdown-note"
+              bodyClassName="jsonl-valuebar__markdown-body"
+              fallbackClassName="jsonl-valuebar__scroll"
+              imageLinkClass="jsonl-valuebar__markdown-image-link"
+            />
           ) : (
             <div className="jsonl-valuebar__scroll" tabIndex={0}>
               {chunks.map((chunk, index) => (

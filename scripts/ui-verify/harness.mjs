@@ -1290,7 +1290,30 @@ export function startHarness(fixtures, port = 0) {
             ? nestedFixtures()
             : url.searchParams.get("edge") === "1"
               ? edgeFixtures()
-              : entries;
+              : url.searchParams.get("markdown") === "1"
+                ? (() => {
+                    const value = {
+                      id: 19,
+                      readme:
+                        '# JSONL README\n\nA **bold** paragraph with [docs](https://example.com/docs) and [bad](javascript:alert(1)).\n\n![remote](https://example.com/logo.png)\n\n<span onclick="window.__jsonlMarkdownXss = 1">unsafe</span>',
+                    };
+                    const text = JSON.stringify(value);
+                    return [
+                      ...entries,
+                      {
+                        index: entries.length,
+                        kind: "value",
+                        raw: `${text.slice(0, 120)}…`,
+                        text,
+                        size: text.length,
+                        textChars: text.length,
+                        textTruncated: false,
+                        label: "19",
+                        value,
+                      },
+                    ];
+                  })()
+                : entries;
       const stub =
         path === "/harness-json"
           ? jsonStub(

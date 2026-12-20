@@ -342,6 +342,31 @@
   contain-intrinsic-size: auto 320px;
 }
 
+.jsonl-valuebar__json-token--key {
+  color: var(--jl-key);
+}
+
+.jsonl-valuebar__json-token--string {
+  color: var(--jl-string);
+}
+
+.jsonl-valuebar__json-token--number {
+  color: var(--jl-number);
+}
+
+.jsonl-valuebar__json-token--boolean {
+  color: var(--jl-boolean);
+}
+
+.jsonl-valuebar__json-token--null {
+  color: var(--jl-null);
+}
+
+.jsonl-valuebar__json-token--punct,
+.jsonl-valuebar__json-token--ellipsis {
+  color: var(--jl-muted);
+}
+
 /* A scrollable region has to be focusable, or the keyboard cannot reach the part that
    scrolled out of the window. */
 .jsonl-valuebar__scroll:focus-visible {
@@ -351,6 +376,171 @@
 
 .jsonl-valuebar__body--expanded .jsonl-valuebar__scroll {
   max-height: 70vh;
+}
+
+.jsonl-valuebar__markdown {
+  max-height: 200px;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: var(--jl-radius-sm);
+  background: var(--vscode-textCodeBlock-background, var(--jl-control));
+  color: var(--jl-fg);
+  font-family: var(--vscode-editor-font-family, var(--jl-mono));
+  font-size: var(--vscode-editor-font-size, 12.5px);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.jsonl-valuebar__body--expanded .jsonl-valuebar__markdown {
+  max-height: 70vh;
+}
+
+.jsonl-valuebar__markdown-note {
+  margin: 0 0 10px;
+  padding: 4px 8px;
+  border-radius: var(--jl-radius-sm);
+  background: var(--jl-control);
+  color: var(--jl-muted);
+  font-size: 11px;
+}
+
+.jsonl-valuebar__markdown-body > :first-child {
+  margin-top: 0;
+}
+
+.jsonl-valuebar__markdown-body > :last-child {
+  margin-bottom: 0;
+}
+
+.jsonl-valuebar__markdown-body :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.1em 0 0.45em;
+  color: var(--jl-fg);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.jsonl-valuebar__markdown-body h1 {
+  font-size: 1.5em;
+}
+
+.jsonl-valuebar__markdown-body h2 {
+  font-size: 1.25em;
+}
+
+.jsonl-valuebar__markdown-body h3 {
+  font-size: 1.1em;
+}
+
+.jsonl-valuebar__markdown-body :is(h4, h5, h6) {
+  font-size: 1em;
+}
+
+.jsonl-valuebar__markdown-body p {
+  margin: 0.6em 0;
+}
+
+.jsonl-valuebar__markdown-body :is(ul, ol) {
+  margin: 0.5em 0;
+  padding-left: 1.6em;
+}
+
+.jsonl-valuebar__markdown-body li {
+  margin: 0.2em 0;
+}
+
+.jsonl-valuebar__markdown-body li > p {
+  margin: 0.25em 0;
+}
+
+.jsonl-valuebar__markdown-body .task-list-item {
+  list-style: none;
+}
+
+.jsonl-valuebar__markdown-body input[type="checkbox"] {
+  margin: 0 0.45em 0 -1.25em;
+  vertical-align: middle;
+}
+
+.jsonl-valuebar__markdown-body blockquote {
+  margin: 0.7em 0;
+  padding: 0.1em 0.8em;
+  border-left: 3px solid color-mix(in srgb, var(--jl-fg) 22%, transparent);
+  color: var(--jl-muted);
+}
+
+.jsonl-valuebar__markdown-body a,
+.jsonl-valuebar__markdown-image-link {
+  color: var(--vscode-textLink-foreground, var(--jl-number));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.jsonl-valuebar__markdown-body code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--jl-control);
+  font-family: var(--jl-mono);
+  font-size: 0.92em;
+}
+
+.jsonl-valuebar__markdown-body pre {
+  margin: 0.7em 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: var(--jl-radius-sm);
+  background: var(--jl-control);
+  font-family: var(--jl-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.jsonl-valuebar__markdown-body pre code {
+  padding: 0;
+  background: transparent;
+  font-size: inherit;
+}
+
+.jsonl-valuebar__markdown-body table {
+  display: block;
+  max-width: 100%;
+  margin: 0.7em 0;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+.jsonl-valuebar__markdown-body :is(th, td) {
+  padding: 4px 9px;
+  border: 1px solid color-mix(in srgb, var(--jl-fg) 14%, transparent);
+  text-align: left;
+  vertical-align: top;
+}
+
+.jsonl-valuebar__markdown-body th {
+  background: var(--jl-control);
+  font-weight: 600;
+}
+
+.jsonl-valuebar__markdown-body hr {
+  margin: 12px 0;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--jl-fg) 16%, transparent);
+}
+
+.jsonl-valuebar__markdown-body img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--jl-radius-sm);
+}
+
+.jsonl-valuebar__markdown-body details {
+  margin: 0.6em 0;
+}
+
+.jsonl-valuebar__markdown-body summary {
+  cursor: pointer;
+  font-weight: 600;
 }
 
 .jsonl-valuebar__views {

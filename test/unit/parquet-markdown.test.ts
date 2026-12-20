@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  leadingFrontmatterLength,
-  looksLikeMarkdown,
-} from "@/react/view/parquet/parquetMarkdownDetect";
+import { leadingFrontmatterLength, looksLikeMarkdown } from "@/common/markdownDetect";
 
 test("markdown detect: frontmatter and strong block constructs", () => {
   const frontmatter = "---\nlicense: mit\ntags:\n- text\n---\n\n# Title\n";

@@ -13,6 +13,7 @@ export default {
     loading: "로딩 중...",
     officeViewer: "Office 뷰어",
     editInVscode: "VS Code에서 편집",
+    markdownTruncated: "Markdown은 처음 {max}자까지 렌더링됩니다. 전체 텍스트는 복사로 가져오세요.",
   },
   git: {
     loading: "Git 기록 로딩 중...",
@@ -198,7 +199,6 @@ export default {
     inspectFormatted: "정렬됨",
     inspectRaw: "원본",
     inspectMarkdown: "Markdown",
-    markdownTruncated: "Markdown은 처음 {max}자까지 렌더링됩니다. 전체 텍스트는 복사로 가져오세요.",
     inspectMeta: "{row}행 · {chars}자 · {bytes}바이트",
     cappedSuffix: " · {max}에서 중단",
     invalidRow: "유효한 행 번호를 입력하세요",

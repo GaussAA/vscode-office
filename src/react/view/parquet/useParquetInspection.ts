@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { $t } from "../../i18n/i18nConfig.ts";
 import type { ParquetColumnInfo } from "@/common/parquetReader";
 import { ANNOUNCE_DELAY_MS } from "./parquetLayout";
-import { jsonPrettyText, jsonPreviewText, tokenizeJson, type JsonToken } from "./parquetPreview";
+import { jsonPrettyText, jsonPreviewText } from "./parquetPreview";
+import { tokenizeJson, type JsonToken } from "../../util/jsonTokens.ts";
 import { collectMedia, mediaOfValue, type MediaCandidate } from "./parquetMedia";
-import { looksLikeMarkdown } from "./parquetMarkdownDetect.ts";
+import { looksLikeMarkdown } from "@/common/markdownDetect";
 import {
   INSPECT_PREVIEW_LIMIT,
   parquetFullText,

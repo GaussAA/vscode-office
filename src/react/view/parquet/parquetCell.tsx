@@ -6,12 +6,8 @@ import { highlightRuns } from "../../common/highlight.ts";
 import { formatCellValue } from "@/common/parquetCellFormat";
 import type { ParquetColumnInfo } from "@/common/parquetReader";
 import type { ColumnCategory } from "@/common/parquetSchema";
-import {
-  jsonPreviewText,
-  PARQUET_CELL_JSON_CHARS,
-  tokenizeJson,
-  type JsonToken,
-} from "./parquetPreview.ts";
+import { jsonPreviewText, PARQUET_CELL_JSON_CHARS } from "./parquetPreview.ts";
+import { tokenizeJson, type JsonToken } from "../../util/jsonTokens.ts";
 import { mediaOfValue, mediaPlaceholder } from "./parquetMedia.ts";
 
 /** Icon per category. The category itself is decided once, in parquetSchema.categorizeType. */

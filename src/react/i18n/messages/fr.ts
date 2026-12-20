@@ -13,6 +13,8 @@ export default {
     loading: "Chargement...",
     officeViewer: "Office Viewer",
     editInVscode: "Modifier dans VS Code",
+    markdownTruncated:
+      "Le Markdown n’est rendu que pour les {max} premiers caractères ; utilisez Copier pour le texte complet.",
   },
   git: {
     loading: "Chargement de l'historique Git...",
@@ -201,8 +203,6 @@ export default {
     inspectFormatted: "Formaté",
     inspectRaw: "Brut",
     inspectMarkdown: "Markdown",
-    markdownTruncated:
-      "Le Markdown n’est rendu que pour les {max} premiers caractères ; utilisez Copier pour le texte complet.",
     inspectMeta: "ligne {row} · {chars} caractères · {bytes} octets",
     cappedSuffix: " · arrêté à {max}",
     invalidRow: "Veuillez saisir un numéro de ligne valide",

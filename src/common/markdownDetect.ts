@@ -1,11 +1,12 @@
 /**
- * Does a parquet string value read as Markdown?
+ * Does a string value read as Markdown?
  *
- * The readme/text columns are free-form strings, not a typed Markdown column, so this is a
+ * Readme/text columns are free-form strings, not a typed Markdown column, so this is a
  * deliberately small, prefix-only content heuristic. Strong signals stand on their own
  * (YAML front matter, ATX headings, fences, tables, links/images, blockquotes); weaker ones
  * (single bullets, bold, inline code, ordered lists, rules) need two points together so an
  * ordinary sentence with one backtick or one dash is not turned into rendered HTML.
+ * Shared by the parquet and JSONL value panels.
  */
 
 /** Detection only reads a prefix; a README's structure is visible long before 64 KiB. */

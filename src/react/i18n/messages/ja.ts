@@ -13,6 +13,8 @@ export default {
     loading: "読み込み中...",
     officeViewer: "Office Viewer",
     editInVscode: "VS Code で編集",
+    markdownTruncated:
+      "Markdown は先頭 {max} 文字のみレンダリングしています。全文はコピーで取得してください。",
   },
   git: {
     loading: "Git 履歴を読み込み中...",
@@ -199,8 +201,6 @@ export default {
     inspectFormatted: "整形",
     inspectRaw: "生データ",
     inspectMarkdown: "Markdown",
-    markdownTruncated:
-      "Markdown は先頭 {max} 文字のみレンダリングしています。全文はコピーで取得してください。",
     inspectMeta: "{row} 行目 · {chars} 文字 · {bytes} バイト",
     cappedSuffix: " · {max} で停止",
     invalidRow: "有効な行番号を入力してください",
