@@ -31,6 +31,44 @@ const WEBVIEW_ROOT = join(repoRoot, "out", "webview");
 const TINY_PNG =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAABHSURBVBhXBcGhDYAADEXB71EYFAaSBoUBg8KgqKlhj27UDTvD406SMA24JlILUoxYzHhsZBxItWK143WR9SD1ifWN90v2xw9KgR1xzoG88QAAAABJRU5ErkJggg==";
 
+/** Shared fake-host half of the chunked Save As protocol for every route's bridge. */
+const MEDIA_SAVE_STUB = `
+  const mediaSaves = new Map();
+  function handleMediaSave(msg) {
+    if (msg.type === 'mediaSave') {
+      const request = msg.content || {};
+      const entry = {
+        requestId: request.requestId,
+        fileName: request.fileName,
+        totalBytes: request.totalBytes,
+        chunkCount: request.chunkCount,
+        chunks: 0,
+        base64Length: 0,
+      };
+      window.__mediaSaveRequests = window.__mediaSaveRequests || [];
+      window.__mediaSaveRequests.push(entry);
+      mediaSaves.set(request.requestId, entry);
+      return true;
+    }
+    if (msg.type === 'mediaSaveChunk') {
+      const chunk = msg.content || {};
+      const entry = mediaSaves.get(chunk.requestId);
+      if (!entry) return true;
+      entry.chunks += 1;
+      entry.base64Length += String(chunk.base64 || '').length;
+      if (entry.chunks >= entry.chunkCount) {
+        mediaSaves.delete(chunk.requestId);
+        window.postMessage({
+          type: 'mediaSaveResult',
+          content: { requestId: chunk.requestId, saved: false, cancelled: true },
+        }, '*');
+      }
+      return true;
+    }
+    return false;
+  }
+`;
+
 /**
  * The policy this harness enforces must be the policy the extension ships, or the negative
  * verification is theatre: editing `src/common/webviewCsp.ts` has to change this run.
@@ -353,6 +391,7 @@ function jsonlStub(fixtures, limit = 0, indexing = false) {
   }));
   return `<script>
 (function () {
+  ${MEDIA_SAVE_STUB}
   const summaries = ${JSON.stringify(summaries)};
   const fixtures = ${JSON.stringify(fixtures)};
   const byteSize = summaries.reduce(function (total, s) { return total + (s.size || 0) + 1; }, 0);
@@ -360,6 +399,7 @@ function jsonlStub(fixtures, limit = 0, indexing = false) {
   const api = {
     postMessage(msg) {
       if (!msg) return;
+      if (handleMediaSave(msg)) return;
       if (msg.type === 'init') {
         const requestId = msg.content && msg.content.requestId;
         if (${JSON.stringify(indexing)}) {
@@ -533,6 +573,7 @@ function jsonStub(mode = "array", count = 5, fromBuffer = false, nested = false)
   };
   return `<script>
 (function () {
+  ${MEDIA_SAVE_STUB}
   const fixtures = ${JSON.stringify(fixtures)};
   const summaries = ${JSON.stringify(summaries)};
   const mode = ${JSON.stringify(mode)};
@@ -570,6 +611,7 @@ function jsonStub(mode = "array", count = 5, fromBuffer = false, nested = false)
   const api = {
     postMessage(msg) {
       if (!msg) return;
+      if (handleMediaSave(msg)) return;
       if (msg.type === 'init') {
         setTimeout(info, 60);
       }
@@ -694,26 +736,15 @@ function parquetStub(fixtures) {
   };
   return `<script>
 (function () {
+  ${MEDIA_SAVE_STUB}
   window.__openExternalCalls = [];
   const searches = new Map();
   const api = {
     postMessage(msg) {
       if (!msg) return;
+      if (handleMediaSave(msg)) return;
       if (msg.type === 'openExternal') {
         window.__openExternalCalls.push(String(msg.content));
-        return;
-      }
-      if (msg.type === 'parquetSaveMedia') {
-        window.__mediaSaveRequests = window.__mediaSaveRequests || [];
-        window.__mediaSaveRequests.push({
-          requestId: msg.content.requestId,
-          fileName: msg.content.fileName,
-          base64Length: String(msg.content.base64 || '').length,
-        });
-        window.postMessage({
-          type: 'parquetSaveMediaResult',
-          content: { requestId: msg.content.requestId, saved: false, cancelled: true },
-        }, '*');
         return;
       }
       const params = new URLSearchParams(location.search);

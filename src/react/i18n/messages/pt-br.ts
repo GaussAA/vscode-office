@@ -166,9 +166,12 @@ export default {
     mediaSaveAs: "Salvar como…",
     mediaSaved: "Mídia salva em {path}",
     mediaSaveFailed: "Não foi possível salvar a mídia: {error}",
+    mediaTooLarge: "A mídia excede o limite de salvamento de {max} MB.",
     mediaUnsupported:
       "Esta mídia não pode ser reproduzida aqui (codec não suportado ou arquivo danificado). Ainda é possível salvar os bytes originais.",
     mediaMore: "Exibindo os primeiros {count} valores de mídia; existem mais neste valor.",
+    mediaPreviewTooLarge:
+      "A mídia excede o limite de visualização de {max} MB. Você ainda pode salvar os bytes originais.",
     mediaZoomHint: "Clique para alternar entre ajustar e tamanho original",
     detailText: "Texto",
     detailTabs: "Visualização de detalhes",

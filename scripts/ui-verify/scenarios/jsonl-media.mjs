@@ -94,6 +94,23 @@ export default [
         opened.width === 4 && opened.height === 4 && opened.original === false,
         `image fit state: ${JSON.stringify(opened)}`,
       );
+      const saveLabel = await page.evaluate(
+        `document.querySelector('.jsonl-valuebar__save')?.innerText ?? null`,
+      );
+      expect(saveLabel === "Save as…", `inline image save label is ${saveLabel}`);
+      await page.evaluate(`document.querySelector('.jsonl-valuebar__save')?.click()`);
+      await page.sleep(150);
+      const saves = json(await page.evaluate(`JSON.stringify(window.__mediaSaveRequests ?? [])`));
+      expect(saves.length === 1, `inline image save emitted ${saves.length} requests`);
+      expect(
+        /^image-\d+\.png$/.test(saves[0].fileName),
+        `inline image save name is ${saves[0].fileName}`,
+      );
+      expect(saves[0].totalBytes === 178, `inline image save bytes is ${saves[0].totalBytes}`);
+      expect(
+        saves[0].chunkCount === 1 && saves[0].chunks === 1,
+        `inline image save chunks: ${JSON.stringify(saves[0])}`,
+      );
 
       await page.evaluate(
         `document.querySelector('.jsonl-valuebar__image-stage')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
@@ -269,6 +286,18 @@ export default [
         `JSON image state: ${JSON.stringify(state)}`,
       );
       expect(/image\/png · 4×4 · 178 B/.test(state.meta ?? ""), `JSON image meta is ${state.meta}`);
+      const saveLabel = await page.evaluate(
+        `document.querySelector('.jsonl-valuebar__save')?.innerText ?? null`,
+      );
+      expect(saveLabel === "Save as…", `JSON inline image save label is ${saveLabel}`);
+      await page.evaluate(`document.querySelector('.jsonl-valuebar__save')?.click()`);
+      await page.sleep(150);
+      const saves = json(await page.evaluate(`JSON.stringify(window.__mediaSaveRequests ?? [])`));
+      expect(saves.length === 1, `JSON inline image save emitted ${saves.length} requests`);
+      expect(
+        saves[0].totalBytes === 178 && saves[0].chunks === 1,
+        `JSON inline image save: ${JSON.stringify(saves[0])}`,
+      );
       await page.evaluate(
         `[...document.querySelectorAll('.jsonl-valuebar__view')].find((b) => b.innerText === 'Raw')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
       );

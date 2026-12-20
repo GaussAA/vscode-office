@@ -52,18 +52,19 @@ const LOCALES = {
  * number up in the same commit. ADR-0037 added four JSONL image-view strings; they are
  * translated in zh-cn/zh-tw, while the seven locales that already fall back the whole JSONL
  * viewer (no partial jsonl block is shipped) carry four more missing keys until a native
- * translation of that viewer is done.
+ * translation of that viewer is done. P1's inline-image Save As adds four more JSONL strings,
+ * translated in zh-cn/zh-tw and raising the same seven budgets by four.
  */
 const MAX_MISSING: Record<string, number> = {
   "zh-cn": 0,
   "zh-tw": 0,
-  ja: 76,
-  de: 76,
-  fr: 76,
-  es: 76,
-  "pt-br": 76,
-  ko: 76,
-  ru: 76,
+  ja: 80,
+  de: 80,
+  fr: 80,
+  es: 80,
+  "pt-br": 80,
+  ko: 80,
+  ru: 80,
 };
 
 function flatten(tree: Record<string, unknown>, prefix = ""): Map<string, unknown> {

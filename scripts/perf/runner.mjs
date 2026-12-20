@@ -99,6 +99,14 @@ if (unknown.length > 0) {
 const best = (values) => Math.min(...values);
 
 const MB = 1024 * 1024;
+/**
+ * A heavy file's opening row group is small, while its next group is ~50 MB uncompressed.
+ * The first paint may read the footer and the opening group, never the next group through
+ * speculative prefetch. This is the byte-level guard for ADR-0036's adaptive chunk/prefetch
+ * budget; without it the fixed 5,000-row chunk downloads and decodes both groups before the
+ * first page can render.
+ */
+const HEAVY_FIRST_PAINT_BYTES = 8 * MB;
 
 /** Read the in-page stopwatch and the JS heap after the viewer settled. */
 const readTiming = (page) =>
@@ -251,6 +259,29 @@ const scenarios = [
           `(samples ${cold.join(", ")}; budget ${WIDE_RAPID_TURN_MS} ms)`,
       );
       return `warm ${warmBest} ms ${JSON.stringify(warm)}, cold ${coldBest} ms ${JSON.stringify(cold)}`;
+    },
+  },
+  {
+    name: "parquet-heavy-first-paint-bytes",
+    async run({ page, base, harness, fixtures }) {
+      harness.reset();
+      await page.navigate(`${base}/harness?file=heavy`);
+      const ready = await page.waitFor(`(window.__bench?.ready ?? 0) > 0`, 60000);
+      expect(ready, "the heavy file never painted");
+      const timing = await readTiming(page);
+      const served = harness.snapshot();
+      expect(timing.cells > 0, "no cells rendered");
+      expect(
+        served.bytes <= HEAVY_FIRST_PAINT_BYTES && served.bytes < fixtures.heavyBytes / 4,
+        `first paint read ${(served.bytes / MB).toFixed(1)} MB of a ` +
+          `${(fixtures.heavyBytes / MB).toFixed(1)} MB heavy file; the opening group alone ` +
+          `must fit the first paint (budget ${(HEAVY_FIRST_PAINT_BYTES / MB).toFixed(0)} MB)`,
+      );
+      return (
+        `${Math.round(timing.ready - timing.t0)} ms, ` +
+        `${(served.bytes / MB).toFixed(2)} MB read from ${(fixtures.heavyBytes / MB).toFixed(1)} MB ` +
+        `(${fixtures.heavyRows} rows in 2 groups)`
+      );
     },
   },
   {
@@ -426,6 +457,7 @@ async function main() {
           `jsonl huge ${(fixtures.jsonlHugeBytes / MB).toFixed(1)} MB / ${fixtures.jsonlHugeLines} lines, ` +
           `jsonl log ${(fixtures.jsonlLogBytes / MB).toFixed(1)} MB / ${fixtures.jsonlLogLines.toLocaleString()} lines, ` +
           `json array ${(fixtures.jsonArrayBytes / MB).toFixed(1)} MB / ${fixtures.jsonArrayRecords.toLocaleString()} records, ` +
+          `heavy ${(fixtures.heavyBytes / MB).toFixed(1)} MB / ${fixtures.heavyRows} rows, ` +
           `profile ${(fixtures.profileBytes / MB).toFixed(1)} MB / ${fixtures.profileRows.toLocaleString()} rows in ${fixtures.profileRowGroups} groups`,
       );
     }

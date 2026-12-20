@@ -20,8 +20,9 @@ import type {
   ParquetProfilePayload,
 } from "@/common/parquetProfileTypes";
 import type { ParquetSearchData, ParquetSearchProgress } from "@/common/parquetSearchTypes";
-import type { ParquetSaveMediaResult } from "@/common/parquetMediaTypes";
-import { bytesToBase64, type MediaCandidate } from "./parquetMedia.ts";
+import { MAX_MEDIA_SAVE_BYTES, type MediaSaveResult } from "@/common/mediaSaveTypes";
+import type { MediaCandidate } from "./parquetMedia.ts";
+import { sendMediaSave } from "../../util/mediaSave";
 import { emptyShareOf } from "@/common/parquetProfileTypes";
 import { ParquetSession, type PagingSnapshot } from "./parquetSession.ts";
 import { describeParquetFailure, findOversizedDictionary } from "./parquetError.ts";
@@ -163,6 +164,8 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     column: string;
     value: unknown;
   } | null>(null);
+  const inspection = useParquetInspection(inspected, fileInfo?.columns ?? []);
+  const getFullText = inspection.fullText;
   /**
    * The value panel. Collapsed, the bottom bar stays one line; expanded, it shows the whole value
    * wrapped over a few lines with its size and a raw/formatted switch. This replaces the native
@@ -304,8 +307,6 @@ function ParquetViewer({ dark }: { dark: boolean }) {
   /** Pending focus retry while the virtual list renders the cursor's row. */
   const focusTimer = useRef(0);
   const cursorRef = useRef<CellCursor | null>(null);
-  /** The full text of the current selection, for Ctrl+C on the grid. */
-  const inspectedCopyRef = useRef("");
   /** Where the cursor should land once a page turned by keyboard has loaded. */
   const pendingCursor = useRef<{ where: "first" | "last"; col: number } | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -422,16 +423,17 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     handler.emit("parquetSearchCancel", { requestId });
   }, []);
 
-  const mediaSaveRequest = useRef(0);
   const saveMedia = useCallback(
-    (candidate: MediaCandidate, fileName: string) => {
-      const requestId = ++mediaSaveRequest.current;
+    async (candidate: MediaCandidate, fileName: string) => {
       try {
-        handler.emit("parquetSaveMedia", {
-          requestId,
-          fileName,
-          base64: bytesToBase64(candidate.bytes),
-        });
+        const result = await sendMediaSave(handler, candidate.bytes, fileName);
+        if (result === "too-large") {
+          message.error(
+            $t("parquet.mediaTooLarge", {
+              max: String(MAX_MEDIA_SAVE_BYTES / 1024 / 1024),
+            }),
+          );
+        }
       } catch (cause) {
         message.error(
           $t("parquet.mediaSaveFailed", {
@@ -444,8 +446,8 @@ function ParquetViewer({ dark }: { dark: boolean }) {
   );
 
   useEffect(() => {
-    handler.on("parquetSaveMediaResult", (payload: ParquetSaveMediaResult | undefined) => {
-      if (!payload || payload.requestId !== mediaSaveRequest.current) return;
+    handler.on("mediaSaveResult", (payload: MediaSaveResult | undefined) => {
+      if (!payload) return;
       if (payload.cancelled) return;
       if (payload.saved) {
         message.success($t("parquet.mediaSaved", { path: payload.path ?? "" }));
@@ -1049,7 +1051,7 @@ function ParquetViewer({ dark }: { dark: boolean }) {
         page,
         pageCount,
         visibleRows,
-        hasCopy: Boolean(inspectedCopyRef.current),
+        hasCopy: Boolean(inspected),
       });
       switch (action.type) {
         case "escape":
@@ -1072,7 +1074,7 @@ function ParquetViewer({ dark }: { dark: boolean }) {
         }
         case "copy":
           event.preventDefault();
-          copyValue(inspectedCopyRef.current);
+          copyValue(getFullText());
           return;
         case "turn": {
           event.preventDefault();
@@ -1118,6 +1120,8 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       tableBodyHeight,
       revealCursor,
       copyValue,
+      inspected,
+      getFullText,
     ],
   );
 
@@ -1217,12 +1221,6 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       })
       .emit("init");
   }, [loadParquet]);
-
-  const inspection = useParquetInspection(inspected, fileInfo?.columns ?? []);
-
-  useEffect(() => {
-    inspectedCopyRef.current = inspection.full;
-  }, [inspection.full]);
 
   /** The compression the file arrived in. This fork exists to open the ZSTD ones; the surface
    *  used to say nothing about the reason it worked at all. */

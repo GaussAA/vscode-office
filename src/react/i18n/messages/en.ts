@@ -175,9 +175,12 @@ export default {
     mediaSaveAs: "Save as…",
     mediaSaved: "Saved media to {path}",
     mediaSaveFailed: "Could not save media: {error}",
+    mediaTooLarge: "Media is larger than the {max} MB save limit.",
     mediaUnsupported:
       "This media cannot be played here (unsupported codec or damaged file). You can still save the original bytes.",
     mediaMore: "Showing the first {count} media values; more exist in this value.",
+    mediaPreviewTooLarge:
+      "This media is larger than the {max} MB preview limit. You can still save the original bytes.",
     mediaZoomHint: "Click to toggle between fit and original size",
     detailText: "Text",
     detailTabs: "Detail view",
@@ -297,6 +300,10 @@ export default {
     imageZoomHint: "Click to toggle between fit and original size",
     imageLoadFailed:
       "Could not load this embedded image. Switch to Raw to inspect the original data URL.",
+    saveImage: "Save as…",
+    imageSaved: "Image saved to {path}",
+    imageSaveFailed: "Could not save image: {error}",
+    imageTooLarge: "Image is larger than the {max} MB save limit.",
     valueTruncated: "Showing the first {shown} of {total} characters.",
     summaryOnly:
       "Showing the first {chars} characters — the full text is in the value panel below.",

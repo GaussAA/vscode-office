@@ -181,8 +181,10 @@ export async function startPerfHarness(fixtures, port = 0) {
   const files = new Map([
     ["/f/flat.parquet", fixtures.flat],
     ["/f/wide.parquet", fixtures.wide],
+    ["/f/heavy.parquet", fixtures.heavy],
   ]);
-  const fileForPath = (path) => (path.includes("wide") ? fixtures.wide : fixtures.flat);
+  const fileForPath = (path) =>
+    path.includes("wide") ? fixtures.wide : path.includes("heavy") ? fixtures.heavy : fixtures.flat;
 
   function serveFile(req, res, file) {
     if (!existsSync(file)) {
@@ -266,7 +268,12 @@ export async function startPerfHarness(fixtures, port = 0) {
       const file = url.searchParams.get("file") ?? "flat";
       const origin = `http://${req.headers.host}`;
       const nonce = randomBytes(16).toString("base64");
-      const target = file === "wide" ? "/f/wide.parquet" : "/f/flat.parquet";
+      const target =
+        file === "wide"
+          ? "/f/wide.parquet"
+          : file === "heavy"
+            ? "/f/heavy.parquet"
+            : "/f/flat.parquet";
       const name = target.split("/").pop();
       const openPayload = { path: target, fileName: name, documentCacheId: `perf:${name}` };
       const csp = buildWebviewCsp(origin).replace(

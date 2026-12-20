@@ -290,8 +290,8 @@ const ParquetDetailPanel = memo(function ParquetDetailPanel({
         <span className="parquet-viewer__inspector-meta">
           {$t("parquet.inspectMeta", {
             row: (inspected.row + 1).toLocaleString(),
-            chars: inspection.size.chars.toLocaleString(),
-            bytes: inspection.size.bytes.toLocaleString(),
+            chars: `${inspection.size.charsEstimated ? "≥" : ""}${inspection.size.chars.toLocaleString()}`,
+            bytes: `${inspection.size.bytesEstimated ? "≥" : ""}${inspection.size.bytes.toLocaleString()}`,
           })}
         </span>
         <span className="parquet-viewer__inspector-actions">
@@ -310,7 +310,7 @@ const ParquetDetailPanel = memo(function ParquetDetailPanel({
           <button
             type="button"
             className="parquet-viewer__pager-btn"
-            onClick={() => onCopy(inspection.full)}
+            onClick={() => onCopy(inspection.fullText())}
             aria-label={$t("parquet.copyValue")}
           >
             <span className="codicon codicon-copy" />

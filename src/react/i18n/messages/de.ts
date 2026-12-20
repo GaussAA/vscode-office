@@ -165,9 +165,12 @@ export default {
     mediaSaveAs: "Anderes speichern…",
     mediaSaved: "Medium gespeichert unter {path}",
     mediaSaveFailed: "Medium konnte nicht gespeichert werden: {error}",
+    mediaTooLarge: "Das Medium überschreitet das Speicherlimit von {max} MB.",
     mediaUnsupported:
       "Dieses Medium kann hier nicht abgespielt werden (nicht unterstützter Codec oder beschädigte Datei). Die Originalbytes können gespeichert werden.",
     mediaMore: "Es werden nur die ersten {count} Medien angezeigt; in diesem Wert gibt es mehr.",
+    mediaPreviewTooLarge:
+      "Das Medium überschreitet das Vorschau-Limit von {max} MB. Die Originalbytes können weiterhin gespeichert werden.",
     mediaZoomHint: "Klicken zum Umschalten zwischen Anpassung und Originalgröße",
     detailText: "Text",
     detailTabs: "Detailansicht",

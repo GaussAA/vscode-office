@@ -50,7 +50,7 @@ const ParquetInspector = memo(function ParquetInspector({
             <button
               type="button"
               className="parquet-viewer__pager-btn"
-              onClick={() => onCopy(inspection.full)}
+              onClick={() => onCopy(inspection.fullText())}
               title={copied ? $t("common.copied") : $t("parquet.copyValue")}
               aria-label={copied ? $t("common.copied") : $t("parquet.copyValue")}
             >

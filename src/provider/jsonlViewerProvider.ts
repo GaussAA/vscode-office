@@ -12,6 +12,7 @@ import { JsonlSession } from "@/service/jsonlSession";
 import { registerDataViewerCacheClearer } from "@/service/dataViewerCacheClear";
 import { openDocumentSource } from "./documentSource";
 import { createJsonlHandlers } from "./jsonlHandlers";
+import { MediaSaveHost } from "./mediaSaveHost";
 
 class JsonlDocument implements vscode.CustomDocument {
   /** Source opened but not yet indexed; consumed by the first openSession call. */
@@ -42,6 +43,8 @@ export class JsonlViewerProvider implements vscode.CustomReadonlyEditorProvider<
   private readonly indexCache: JsonlIndexCache;
   /** Open JSONL panels, for the unified Clear cache broadcast. */
   private readonly panels = new Set<Handler>();
+  /** Shared chunked Save As host, keyed by panel handler. */
+  private readonly mediaSaves = new MediaSaveHost();
   private clearPending = false;
   /** Inflight openSession operations, to deduplicate concurrent opens of the same document. */
   private readonly inflightSessions = new WeakMap<
@@ -210,7 +213,10 @@ export class JsonlViewerProvider implements vscode.CustomReadonlyEditorProvider<
     });
 
     this.panels.add(handler);
-    webviewPanel.onDidDispose(() => this.panels.delete(handler));
+    webviewPanel.onDidDispose(() => {
+      this.panels.delete(handler);
+      this.mediaSaves.dispose(handler);
+    });
 
     handler
       .on("init", (request) => handlers.init(request))
@@ -219,7 +225,9 @@ export class JsonlViewerProvider implements vscode.CustomReadonlyEditorProvider<
       .on("jsonlIndex", (request) => handlers.index(request))
       .on("jsonlEntry", (request) => handlers.entry(request))
       .on("jsonlSearch", (request) => handlers.search(request))
-      .on("jsonlSearchCancel", (request) => handlers.cancelSearch(request));
+      .on("jsonlSearchCancel", (request) => handlers.cancelSearch(request))
+      .on("mediaSave", (request) => this.mediaSaves.begin(request, handler))
+      .on("mediaSaveChunk", (chunk) => this.mediaSaves.chunk(chunk, handler, document.uri));
 
     await ReactApp.view(webview, { route: "jsonl" });
   }

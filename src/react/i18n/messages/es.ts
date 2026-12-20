@@ -166,9 +166,12 @@ export default {
     mediaSaveAs: "Guardar como…",
     mediaSaved: "Medio guardado en {path}",
     mediaSaveFailed: "No se pudo guardar el medio: {error}",
+    mediaTooLarge: "El medio supera el límite de guardado de {max} MB.",
     mediaUnsupported:
       "Este medio no se puede reproducir aquí (códec no compatible o archivo dañado). Aún puede guardar los bytes originales.",
     mediaMore: "Se muestran los primeros {count} medios; hay más en este valor.",
+    mediaPreviewTooLarge:
+      "El medio supera el límite de vista previa de {max} MB. Aún puede guardar los bytes originales.",
     mediaZoomHint: "Clic para alternar entre ajustar y tamaño original",
     detailText: "Texto",
     detailTabs: "Vista de detalles",

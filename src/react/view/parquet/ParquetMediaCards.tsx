@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { $t } from "../../i18n/i18nConfig.ts";
+import { MAX_MEDIA_PREVIEW_BYTES } from "@/common/mediaSaveTypes";
 import {
+  canPreviewMedia,
   formatMediaSize,
   suggestMediaFileName,
   type MediaCandidate,
@@ -91,6 +93,8 @@ function MediaCard({
     .join(" · ");
   const fileName = suggestMediaFileName(candidate, column, rowIndex);
   const kindLabel = $t(`parquet.${KIND_LABEL[candidate.kind]}`);
+  const previewTooLarge =
+    candidate.supported !== false && !canPreviewMedia(candidate.bytes.byteLength);
   const activateLabel =
     candidate.kind === "video"
       ? $t("parquet.mediaPlayVideo")
@@ -99,10 +103,14 @@ function MediaCard({
         : $t("parquet.mediaViewImage");
 
   let stage: ReactNode;
-  if (failed || candidate.supported === false) {
+  if (failed || candidate.supported === false || previewTooLarge) {
     stage = (
       <p className="parquet-viewer__media-error" role="alert">
-        {$t("parquet.mediaUnsupported")}
+        {previewTooLarge
+          ? $t("parquet.mediaPreviewTooLarge", {
+              max: String(MAX_MEDIA_PREVIEW_BYTES / 1024 / 1024),
+            })
+          : $t("parquet.mediaUnsupported")}
       </p>
     );
   } else if (url === null) {

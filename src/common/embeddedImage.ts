@@ -1,3 +1,11 @@
+import { decodeBase64 } from "./base64";
+import {
+  RASTER_IMAGE_TYPES,
+  mediaPlaceholder,
+  type RasterImageFormat,
+  type RasterImageMime,
+} from "./mediaValue";
+
 /**
  * Inline raster images stored as base64 data URLs in JSON values (for example the
  * `messages[].content[].image_url.url` leaves of a JSONL record).
@@ -7,37 +15,13 @@
  * would require relaxing the webview image CSP and making network requests.
  */
 
-export type EmbeddedImageMime =
-  | "image/png"
-  | "image/jpeg"
-  | "image/gif"
-  | "image/webp"
-  | "image/bmp";
+export type EmbeddedImageMime = RasterImageMime;
 
 export interface EmbeddedImageInfo {
   mime: EmbeddedImageMime;
-  format: "png" | "jpeg" | "gif" | "webp" | "bmp";
+  format: RasterImageFormat;
   /** Byte estimate from base64 length; the actual decoded image is loaded by the browser. */
   bytes: number;
-}
-
-const MIME_FORMATS: Record<
-  string,
-  { mime: EmbeddedImageMime; format: EmbeddedImageInfo["format"] }
-> = {
-  "image/png": { mime: "image/png", format: "png" },
-  "image/jpeg": { mime: "image/jpeg", format: "jpeg" },
-  "image/jpg": { mime: "image/jpeg", format: "jpeg" },
-  "image/gif": { mime: "image/gif", format: "gif" },
-  "image/webp": { mime: "image/webp", format: "webp" },
-  "image/bmp": { mime: "image/bmp", format: "bmp" },
-};
-
-function formatImageBytes(size: number): string {
-  if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  if (size < 1024 * 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(size / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 /**
@@ -53,18 +37,30 @@ export function parseEmbeddedImage(value: unknown): EmbeddedImageInfo | null {
   const semicolon = header.indexOf(";");
   if (semicolon < 0) return null;
   const mime = header.slice(5, semicolon);
-  const matched = MIME_FORMATS[mime];
+  const matched = RASTER_IMAGE_TYPES[mime];
   if (!matched) return null;
   const params = header.slice(semicolon + 1).split(";");
   if (!params.includes("base64")) return null;
   const payloadLength = value.length - comma - 1;
   const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
   const bytes = Math.max(0, Math.floor((payloadLength * 3) / 4) - padding);
-  return { ...matched, bytes };
+  return { mime: matched.mime, format: matched.format, bytes };
 }
 
 /** Short summary used in tree rows and the collapsed value bar, e.g. `[image/jpeg · 213 KB]`. */
 export function embeddedImageSummary(value: unknown): string | null {
   const info = parseEmbeddedImage(value);
-  return info ? `[${info.mime} · ${formatImageBytes(info.bytes)}]` : null;
+  return info ? mediaPlaceholder(info, info.bytes) : null;
+}
+
+/** Decode the payload only for an explicit action such as Save As; never during selection. */
+export function embeddedImageBytes(value: unknown): Uint8Array | null {
+  if (!parseEmbeddedImage(value) || typeof value !== "string") return null;
+  const comma = value.indexOf(",");
+  if (comma < 0) return null;
+  try {
+    return decodeBase64(value.slice(comma + 1));
+  } catch {
+    return null;
+  }
 }

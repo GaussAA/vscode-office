@@ -76,7 +76,31 @@ export default [
       const saves = json(await page.evaluate(`JSON.stringify(window.__mediaSaveRequests ?? [])`));
       expect(saves.length === 1, `save emitted ${saves.length} requests`);
       expect(saves[0].fileName === "picture-row1.png", `save filename is ${saves[0].fileName}`);
+      expect(saves[0].totalBytes > 1000, `save totalBytes is ${saves[0].totalBytes}`);
+      expect(
+        saves[0].chunkCount === Math.ceil(saves[0].totalBytes / (1024 * 1024)),
+        `save chunk count is ${saves[0].chunkCount}`,
+      );
+      expect(
+        saves[0].chunks === saves[0].chunkCount,
+        `save delivered ${saves[0].chunks}/${saves[0].chunkCount} chunks`,
+      );
       expect(saves[0].base64Length > 1000, `save base64 length is ${saves[0].base64Length}`);
+      await page.evaluate(`(() => {
+        window.__copied = [];
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { writeText: async (text) => { window.__copied.push(text); } },
+        });
+        document.querySelector('.parquet-viewer__inspector-actions button[aria-label="Copy value"]')?.click();
+      })()`);
+      await page.sleep(80);
+      const copied = json(await page.evaluate(`JSON.stringify(window.__copied ?? [])`));
+      expect(copied.length === 1, `media copy emitted ${copied.length} values`);
+      expect(
+        copied[0].startsWith("[image/png") && copied[0].length < 100,
+        `media copy is not the bounded placeholder: ${copied[0]?.slice(0, 80)}`,
+      );
 
       await page.evaluate(
         `document.querySelector('.parquet-viewer__cell[data-cell="0:2"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`,

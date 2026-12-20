@@ -166,10 +166,13 @@ export default {
     mediaSaveAs: "Enregistrer sous…",
     mediaSaved: "Média enregistré dans {path}",
     mediaSaveFailed: "Impossible d’enregistrer le média : {error}",
+    mediaTooLarge: "Le média dépasse la limite d’enregistrement de {max} Mo.",
     mediaUnsupported:
       "Ce média ne peut pas être lu ici (codec non pris en charge ou fichier endommagé). Vous pouvez enregistrer les octets d’origine.",
     mediaMore:
       "Seuls les {count} premiers médias sont affichés ; cette valeur en contient d’autres.",
+    mediaPreviewTooLarge:
+      "Le média dépasse la limite d’aperçu de {max} Mo. Vous pouvez toujours enregistrer les octets d’origine.",
     mediaZoomHint: "Cliquer pour basculer entre ajustement et taille d’origine",
     detailText: "Texte",
     detailTabs: "Vue détaillée",

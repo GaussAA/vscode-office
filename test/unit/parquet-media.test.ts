@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  bytesToBase64,
+  canPreviewMedia,
   collectMedia,
   formatMediaSize,
   mediaPlaceholder,
@@ -9,6 +9,7 @@ import {
   sniffMedia,
   suggestMediaFileName,
 } from "@/react/view/parquet/parquetMedia";
+import { MAX_MEDIA_PREVIEW_BYTES } from "@/common/mediaSaveTypes";
 
 const bytes = (...parts: Array<string | number[]>): Uint8Array =>
   Uint8Array.from(
@@ -34,6 +35,11 @@ test("media sniff: raster image containers", () => {
     )?.mime,
     "image/bmp",
   );
+});
+
+test("media preview: a candidate above the preview cap stays saveable but is not decoded", () => {
+  assert.equal(canPreviewMedia(MAX_MEDIA_PREVIEW_BYTES), true);
+  assert.equal(canPreviewMedia(MAX_MEDIA_PREVIEW_BYTES + 1), false);
 });
 
 test("media sniff: video and audio containers", () => {
@@ -140,9 +146,4 @@ test("media suggested filename carries column, row and relative path", () => {
     "photo-row1-images-0.png",
   );
   assert.equal(suggestMediaFileName({ ...sample, path: "inputs" }, "inputs", 0), "inputs-row1.mp4");
-});
-
-test("bytesToBase64 matches Node's base64 for chunks above the block size", () => {
-  const input = Uint8Array.from({ length: 70_000 }, (_, index) => index % 251);
-  assert.equal(bytesToBase64(input), Buffer.from(input).toString("base64"));
 });

@@ -165,9 +165,12 @@ export default {
     mediaSaveAs: "名前を付けて保存…",
     mediaSaved: "{path} にメディアを保存しました",
     mediaSaveFailed: "メディアを保存できませんでした：{error}",
+    mediaTooLarge: "メディアが保存上限の {max} MB を超えています。",
     mediaUnsupported:
       "このメディアはここで再生できません（コーデック非対応または破損の可能性）。元のバイトは保存できます。",
     mediaMore: "最初の {count} 個のメディアのみ表示しています。この値には他にもあります。",
+    mediaPreviewTooLarge:
+      "メディアがプレビュー上限の {max} MB を超えています。元のバイト列は引き続き保存できます。",
     mediaZoomHint: "クリックでパネルに合わせる／元のサイズを切替",
     detailText: "テキスト",
     detailTabs: "詳細ビュー",

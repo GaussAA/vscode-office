@@ -164,9 +164,12 @@ export default {
     mediaSaveAs: "다른 이름으로 저장…",
     mediaSaved: "{path}에 미디어 저장됨",
     mediaSaveFailed: "미디어 저장 실패: {error}",
+    mediaTooLarge: "미디어가 저장 한도 {max} MB를 초과합니다.",
     mediaUnsupported:
       "이 미디어는 여기서 재생할 수 없습니다(지원되지 않는 코덱 또는 손상된 파일). 원본 바이트는 저장할 수 있습니다.",
     mediaMore: "처음 {count}개 미디어만 표시합니다. 이 값에는 더 있습니다.",
+    mediaPreviewTooLarge:
+      "미디어가 미리보기 한도 {max} MB를 초과합니다. 원본 바이트는 계속 저장할 수 있습니다.",
     mediaZoomHint: "클릭하여 패널 맞춤과 원본 크기 전환",
     detailText: "텍스트",
     detailTabs: "세부 정보 보기",

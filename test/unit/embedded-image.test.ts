@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { embeddedImageSummary, parseEmbeddedImage } from "@/common/embeddedImage";
+import {
+  embeddedImageBytes,
+  embeddedImageSummary,
+  parseEmbeddedImage,
+} from "@/common/embeddedImage";
 import { preview } from "@/react/view/entry/entryFormat";
 import { readSelection } from "@/react/view/entry/entrySelection";
 
@@ -49,4 +53,14 @@ test("embedded image: summary and tree/bar preview use MIME + estimated size", (
   const selected = readSelection(entry, JSON.stringify(["image"]), 0);
   assert.equal(selected?.preview, "[image/jpeg · 2.9 KB]");
   assert.equal(selected?.value, dataUrl());
+});
+
+test("embedded image: bytes decode only for explicit save and malformed base64 fails closed", () => {
+  assert.deepEqual(
+    Array.from(embeddedImageBytes("data:image/png;base64,iVBORw0KGgo=") ?? []),
+    [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+  );
+  assert.equal(embeddedImageBytes("data:image/png;base64,not-base64"), null);
+  assert.equal(embeddedImageBytes("data:image/svg+xml;base64,AAAA"), null);
+  assert.equal(embeddedImageBytes(null), null);
 });

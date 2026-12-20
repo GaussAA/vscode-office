@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { $t } from "../../i18n/i18nConfig.ts";
-import { formatCellValue } from "@/common/parquetCellFormat";
 import type { ParquetColumnInfo } from "@/common/parquetReader";
 import { ANNOUNCE_DELAY_MS } from "./parquetLayout";
 import { jsonPrettyText, jsonPreviewText, tokenizeJson, type JsonToken } from "./parquetPreview";
-import { collectMedia, mediaOfValue, mediaPlaceholder, type MediaCandidate } from "./parquetMedia";
+import { collectMedia, mediaOfValue, type MediaCandidate } from "./parquetMedia";
 import { looksLikeMarkdown } from "./parquetMarkdownDetect.ts";
+import {
+  INSPECT_PREVIEW_LIMIT,
+  parquetFullText,
+  parquetScalarText,
+  parquetSizeInfo,
+} from "./parquetInspection";
 
-/**
- * How much of a value the expanded panel renders. A LIST column can hold thousands of elements;
- * the panel is a reader, not a dump, and copy still receives the untruncated value.
- */
-export const INSPECT_PREVIEW_LIMIT = 20_000;
+export { INSPECT_PREVIEW_LIMIT } from "./parquetInspection";
 
 export interface ParquetSelection {
   row: number;
@@ -21,11 +22,19 @@ export interface ParquetSelection {
 
 export interface ParquetInspection {
   type: string | undefined;
-  full: string;
+  /** Full text for Copy; generated only when the user asks for it. */
+  fullText: () => string;
   text: string;
   body: string;
   key: string;
-  size: { chars: number; bytes: number; shown: string; truncated: boolean };
+  size: {
+    chars: number;
+    bytes: number;
+    charsEstimated: boolean;
+    bytesEstimated: boolean;
+    shown: string;
+    truncated: boolean;
+  };
   /** Colourisable syntax tokens for the expanded body; null when it is not JSON. */
   tokens: JsonToken[] | null;
   /** The selected string reads as Markdown; Formatted renders it, Raw shows the source. */
@@ -42,9 +51,9 @@ export interface ParquetInspection {
 }
 
 /**
- * Everything derived from the selected cell: the compact and expanded renderings, the copy text,
- * the expansion identity and the delayed screen-reader announcement. The viewer keeps only the
- * selection itself; the panel and the grid share this one model.
+ * Everything derived from the selected cell: the compact and expanded renderings, the copy
+ * thunk, the expansion identity and the delayed screen-reader announcement. The viewer keeps
+ * only the selection itself; the panel and the grid share this one model.
  */
 export function useParquetInspection(
   inspected: ParquetSelection | null,
@@ -70,19 +79,9 @@ export function useParquetInspection(
     [inspected],
   );
   const media = collected.candidates;
-  const topMedia = inspected ? mediaOfValue(inspected.value) : null;
-  const full = inspected
-    ? inspected.value === null || inspected.value === undefined
-      ? $t("parquet.nullLabel")
-      : topMedia
-        ? mediaPlaceholder(topMedia.info, topMedia.bytes.byteLength)
-        : media.length > 0
-          ? (jsonPreviewText(inspected.value, Infinity) ?? formatCellValue(inspected.value, type))
-          : formatCellValue(inspected.value, type)
-    : "";
-  // The grid already treats a JSON *string* as a container; the bar and panel must agree.
-  // Bound both serializations before they exist: a struct can hold a multi-megabyte video
-  // blob, and the panel only ever shows INSPECT_PREVIEW_LIMIT characters.
+  const topMedia = useMemo(() => (inspected ? mediaOfValue(inspected.value) : null), [inspected]);
+  // Both compact and pretty previews are bounded before they exist: a struct can hold a
+  // multi-megabyte video blob, and the panel only ever shows INSPECT_PREVIEW_LIMIT characters.
   const jsonCompact = inspected
     ? jsonPreviewText(inspected.value, INSPECT_PREVIEW_LIMIT + 1)
     : null;
@@ -92,10 +91,19 @@ export function useParquetInspection(
     typeof inspected.value === "string" &&
     jsonPretty === null &&
     looksLikeMarkdown(inspected.value);
-  const selectionText = inspected ? (jsonCompact ?? full) : "";
+  const nullLabel = $t("parquet.nullLabel");
+  const scalarText =
+    inspected && jsonCompact === null
+      ? parquetScalarText(inspected.value, type, topMedia, nullLabel)
+      : "";
+  const selectionText = inspected ? (jsonCompact ?? scalarText) : "";
   // The bar is a one-line summary. A README can be hundreds of kilobytes; the panel, Raw and
   // Copy are the full-value channels, so do not put the whole string into a button.
   const text = selectionText.length > 320 ? `${selectionText.slice(0, 320)}…` : selectionText;
+  const fullText = useCallback(() => {
+    if (!inspected) return "";
+    return parquetFullText(inspected.value, type, media.length > 0, topMedia, nullLabel);
+  }, [inspected, type, media.length, topMedia, nullLabel]);
 
   const body = useMemo(() => {
     if (!inspected) return "";
@@ -105,7 +113,7 @@ export function useParquetInspection(
       if (typeof inspected.value === "string") {
         return raw ? JSON.stringify(inspected.value) : jsonPretty;
       }
-      return raw ? (jsonCompact ?? full) : jsonPretty;
+      return raw ? (jsonCompact ?? scalarText) : jsonPretty;
     }
     if (typeof inspected.value === "string") {
       // Markdown's Raw form is its source, not a JSON-quoted string: the user is comparing the
@@ -113,21 +121,19 @@ export function useParquetInspection(
       if (markdown) return inspected.value;
       return raw ? JSON.stringify(inspected.value) : inspected.value;
     }
-    if (inspected.value === null || inspected.value === undefined) return full;
-    return full;
-  }, [full, inspected, jsonCompact, jsonPretty, markdown, raw]);
+    return scalarText;
+  }, [inspected, jsonPretty, jsonCompact, raw, markdown, scalarText]);
 
   const size = useMemo(() => {
-    const capped = body.slice(0, INSPECT_PREVIEW_LIMIT);
-    return {
-      chars: full.length,
-      // Encoding a multi-hundred-megabyte cell just to render its meta line blocks the panel;
-      // for giant values report the character count as a bounded approximation instead.
-      bytes: full.length > 1_000_000 ? full.length : new TextEncoder().encode(full).length,
-      shown: capped,
-      truncated: body.length > capped.length,
-    };
-  }, [body, full]);
+    // A JSON *string* is parsed for the Formatted view, but Copy still returns the original
+    // string. Measure that same text rather than the canonical compact JSON.
+    const stringValue = inspected && typeof inspected.value === "string" ? inspected.value : null;
+    return parquetSizeInfo(
+      body,
+      stringValue === null ? jsonCompact : null,
+      stringValue ?? scalarText,
+    );
+  }, [body, jsonCompact, scalarText, inspected]);
 
   const tokens = useMemo(() => {
     if (jsonPretty === null) return null;
@@ -181,7 +187,7 @@ export function useParquetInspection(
 
   return {
     type,
-    full,
+    fullText,
     text,
     body,
     key,

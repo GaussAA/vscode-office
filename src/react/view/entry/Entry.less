@@ -287,9 +287,9 @@
   line-height: 1.5;
 }
 
-.jsonl-valuebar__expand {
+.jsonl-valuebar__expand,
+.jsonl-valuebar__save {
   flex: 0 0 auto;
-  margin-left: auto;
   padding: 0 6px;
   border: 0;
   border-radius: var(--jl-radius-sm);
@@ -303,12 +303,18 @@
     color var(--motion-fast) var(--motion-ease);
 }
 
-.jsonl-valuebar__expand:hover {
+.jsonl-valuebar__expand {
+  margin-left: auto;
+}
+
+.jsonl-valuebar__expand:hover,
+.jsonl-valuebar__save:hover {
   background: var(--jl-control-hover);
   color: var(--jl-fg);
 }
 
-.jsonl-valuebar__expand:focus-visible {
+.jsonl-valuebar__expand:focus-visible,
+.jsonl-valuebar__save:focus-visible {
   outline: 1px solid var(--jl-focus);
   outline-offset: -1px;
 }

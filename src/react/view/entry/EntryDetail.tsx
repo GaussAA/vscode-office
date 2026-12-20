@@ -7,7 +7,8 @@ import { createPortal } from "react-dom";
 import type { DataNode } from "antd/es/tree";
 import type { JsonlEntryDetail } from "../../../common/jsonlTypes.ts";
 import { JSONL_MAX_LINE_BYTES } from "../../../common/jsonlTypes.ts";
-import { parseEmbeddedImage } from "../../../common/embeddedImage.ts";
+import { embeddedImageBytes, parseEmbeddedImage } from "../../../common/embeddedImage.ts";
+import { MAX_MEDIA_SAVE_BYTES, type MediaSaveResult } from "../../../common/mediaSaveTypes.ts";
 import { SUMMARY_CHARS } from "../../../common/recordConstants.ts";
 import {
   AUTO_EXPAND_LIMIT,
@@ -36,6 +37,8 @@ import {
   readSelection,
 } from "./entrySelection.ts";
 import { MOTION_BASE_MS, MOTION_FAST_MS, motionEnabled } from "../../util/motion.ts";
+import { sendMediaSave } from "../../util/mediaSave.ts";
+import { handler } from "../../util/vscode.ts";
 
 export type DetailMode = "tree" | "raw";
 
@@ -82,6 +85,8 @@ export default function EntryDetail({
   const [expanded, setExpanded] = useState<React.Key[] | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [copied, setCopied] = useState<"value" | "path" | null>(null);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const saveTimer = useRef(0);
   /** The selection panel under the tree; collapsed by default so the tree keeps its height. */
   const [valueOpen, setValueOpen] = useState(false);
   const [lastSelectionKey, setLastSelectionKey] = useState("");
@@ -134,7 +139,19 @@ export default function EntryDetail({
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(copyTimer.current);
+      window.clearTimeout(saveTimer.current);
+    },
+    [],
+  );
+
+  const showSaveNotice = useCallback((text: string) => {
+    setSaveNotice(text);
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => setSaveNotice(null), 4000);
+  }, []);
 
   const flash = useCallback((kind: "value" | "path") => {
     setCopied(kind);
@@ -169,11 +186,53 @@ export default function EntryDetail({
   const image =
     selection && typeof selection.value === "string" ? parseEmbeddedImage(selection.value) : null;
   const selectionKey = selection ? `${index}:${selection.source}:${selection.panelPath}` : "";
+  const saveImage = useCallback(async () => {
+    if (!selection || typeof selection.value !== "string" || !image) return;
+    if (image.bytes > MAX_MEDIA_SAVE_BYTES) {
+      showSaveNotice(
+        $t("jsonl.imageTooLarge", { max: String(MAX_MEDIA_SAVE_BYTES / 1024 / 1024) }),
+      );
+      return;
+    }
+    const bytes = embeddedImageBytes(selection.value);
+    if (!bytes) {
+      showSaveNotice($t("jsonl.imageSaveFailed", { error: "Invalid image data" }));
+      return;
+    }
+    const extension = image.format === "jpeg" ? "jpg" : image.format;
+    try {
+      const result = await sendMediaSave(handler, bytes, `image-${index + 1}.${extension}`);
+      if (result === "too-large") {
+        showSaveNotice(
+          $t("jsonl.imageTooLarge", { max: String(MAX_MEDIA_SAVE_BYTES / 1024 / 1024) }),
+        );
+      }
+    } catch (cause) {
+      showSaveNotice(
+        $t("jsonl.imageSaveFailed", {
+          error: cause instanceof Error ? cause.message : String(cause),
+        }),
+      );
+    }
+  }, [selection, image, index, showSaveNotice]);
+
+  useEffect(() => {
+    handler.on("mediaSaveResult", (payload: MediaSaveResult | undefined) => {
+      if (!payload || payload.cancelled) return;
+      if (payload.saved) {
+        showSaveNotice($t("jsonl.imageSaved", { path: payload.path ?? "" }));
+      } else {
+        showSaveNotice($t("jsonl.imageSaveFailed", { error: payload.error ?? "Unknown error" }));
+      }
+    });
+  }, [showSaveNotice]);
+
   // Selecting an inline image leaf opens the value panel immediately, like parquet media.
   // Adjust state during render (not in an effect) so the panel is already open on the first
   // committed paint; a user who closes it on the same leaf is not forced open again.
   if (selectionKey !== lastSelectionKey) {
     setLastSelectionKey(selectionKey);
+    setSaveNotice(null);
     if (image) setValueOpen(true);
   }
   const panelText = useMemo(
@@ -506,6 +565,8 @@ export default function EntryDetail({
       onToggle={toggleValue}
       image={image}
       imageUrl={image && typeof selection.value === "string" ? selection.value : null}
+      onSaveImage={image ? saveImage : null}
+      saveNotice={image ? saveNotice : null}
       viewKey={selectionKey}
     />
   ) : null;

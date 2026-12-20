@@ -13,6 +13,7 @@ import {
   type JsonSourceFingerprint,
   type JsonSourceReader,
 } from "./jsonPreviewHandlers";
+import { MediaSaveHost } from "./mediaSaveHost";
 
 const panels = new Map<string, JsonPreviewPanel>();
 
@@ -84,6 +85,7 @@ export async function clearJsonPreviewCaches(): Promise<void> {
 class JsonPreviewPanel {
   private readonly handlers: ReturnType<typeof createJsonPreviewHandlers>;
   private readonly handler: Handler;
+  private readonly mediaSaves = new MediaSaveHost();
 
   static async open(context: vscode.ExtensionContext, uri: vscode.Uri) {
     const key = uri.toString();
@@ -134,6 +136,7 @@ class JsonPreviewPanel {
     this.handlers = handlers;
     panel.onDidDispose(() => {
       handlers.dispose();
+      this.mediaSaves.dispose(handler);
       panels.delete(uri.toString());
     });
 
@@ -146,6 +149,8 @@ class JsonPreviewPanel {
       .on("jsonRecord", (request) => handlers.record(request))
       .on("jsonSearch", (request) => handlers.search(request))
       .on("jsonSearchCancel", () => handlers.cancelSearch())
+      .on("mediaSave", (request) => this.mediaSaves.begin(request, handler))
+      .on("mediaSaveChunk", (chunk) => this.mediaSaves.chunk(chunk, handler, uri))
       .on("jsonReload", () => {
         void handlers.reload();
       })

@@ -12,6 +12,7 @@
  * They are generated into `.perf/` and reused, so a warm run adds no work.
  */
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
 import { parquetWriteBuffer } from "hyparquet-writer";
@@ -20,6 +21,9 @@ const FLAT_ROWS = 1_000_000;
 const WIDE_ROWS = 200_000;
 const WIDE_TEXT_COLUMNS = 30;
 const WIDE_NUMBER_COLUMNS = 29;
+const HEAVY_SMALL_ROWS = 100;
+const HEAVY_LARGE_ROWS = 100;
+const HEAVY_ROW_BYTES = 375 * 1024;
 
 function writeIfMissing(path, create) {
   if (existsSync(path) && statSync(path).size > 0) return path;
@@ -75,6 +79,28 @@ export function createPerfFixtures(cacheDir) {
     return parquetWriteBuffer({ columnData, rowGroupSize: WIDE_ROWS });
   });
 
+  // A two-group file shaped like the heavy preview export: the opening 100 rows are cheap,
+  // while the next group carries 100 x ~500 KB random strings (~50 MB uncompressed). The
+  // adaptive chunk must keep the first page inside group 0 and the 48 MB prefetch budget must
+  // refuse group 1; before 7.3.3 the fixed 5,000-row chunk fetched and decoded both groups.
+  const heavy = writeIfMissing(join(cacheDir, "heavy-200-2rg.parquet"), () => {
+    const rowCount = HEAVY_SMALL_ROWS + HEAVY_LARGE_ROWS;
+    const ids = Int32Array.from({ length: rowCount }, (_, index) => index + 1);
+    const payload = new Array(rowCount);
+    for (let index = 0; index < HEAVY_SMALL_ROWS; index++) payload[index] = `small-${index}`;
+    for (let index = HEAVY_SMALL_ROWS; index < rowCount; index++) {
+      payload[index] = randomBytes(HEAVY_ROW_BYTES).toString("base64");
+    }
+    return parquetWriteBuffer({
+      columnData: [
+        { name: "id", data: ids, type: "INT32" },
+        { name: "payload", data: payload, type: "STRING" },
+      ],
+      rowGroupSize: HEAVY_SMALL_ROWS,
+      statistics: false,
+    });
+  });
+
   return {
     flat,
     flatRows: FLAT_ROWS,
@@ -85,6 +111,9 @@ export function createPerfFixtures(cacheDir) {
     wideRows: WIDE_ROWS,
     wideBytes: statSync(wide).size,
     wideNeedle: `s${WIDE_TEXT_COLUMNS - 1}-96`,
+    heavy,
+    heavyRows: HEAVY_SMALL_ROWS + HEAVY_LARGE_ROWS,
+    heavyBytes: statSync(heavy).size,
     ...createProfilePerfFixtures(cacheDir),
     ...createJsonlPerfFixtures(cacheDir),
     ...createJsonPerfFixtures(cacheDir),

@@ -18,6 +18,10 @@ interface Props {
   /** Parsed data URL info when the selected leaf is an inline raster image. */
   image: EmbeddedImageInfo | null;
   imageUrl: string | null;
+  /** Save the selected inline image through the shared host dialog; null when unavailable. */
+  onSaveImage?: (() => void) | null;
+  /** Last Save As result for the selected image, shown inline in the meta row. */
+  saveNotice?: string | null;
   /** Stable identity of the selected value; Image/Raw and zoom state reset when it changes. */
   viewKey: string;
 }
@@ -43,6 +47,8 @@ export default function EntryValuePanel({
   onToggle,
   image,
   imageUrl,
+  onSaveImage,
+  saveNotice,
   viewKey,
 }: Props) {
   const [expanded, setExpanded] = useState(false);
@@ -130,6 +136,16 @@ export default function EntryValuePanel({
               </span>
             )}
             {notice && <span className="jsonl-valuebar__notice">{notice}</span>}
+            {image && onSaveImage && (
+              <button type="button" className="jsonl-valuebar__save" onClick={onSaveImage}>
+                {$t("jsonl.saveImage")}
+              </button>
+            )}
+            {saveNotice && (
+              <span className="jsonl-valuebar__notice" role="status">
+                {saveNotice}
+              </span>
+            )}
             <button
               type="button"
               className="jsonl-valuebar__expand"

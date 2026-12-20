@@ -7,17 +7,21 @@
  * merely looks like base64 or a data URL stays text.
  */
 
-export type MediaKind = "video" | "audio" | "image";
+import { MAX_MEDIA_PREVIEW_BYTES } from "@/common/mediaSaveTypes";
+import {
+  RASTER_IMAGE_TYPES,
+  formatMediaSize,
+  mediaPlaceholder,
+  type MediaKind,
+  type MediaTypeInfo,
+} from "@/common/mediaValue";
 
-export interface MediaTypeInfo {
-  kind: MediaKind;
-  mime: string;
-  extension: string;
-  /**
-   * Recognised as a media container but deliberately not handed to the renderer (SVG, HEIC,
-   * AVIF). Such candidates still get a card with the failure message and Save As.
-   */
-  supported: boolean;
+export { formatMediaSize, mediaPlaceholder };
+export type { MediaKind, MediaTypeInfo };
+
+function raster(mime: keyof typeof RASTER_IMAGE_TYPES): MediaTypeInfo {
+  const type = RASTER_IMAGE_TYPES[mime];
+  return { kind: "image", mime: type.mime, extension: type.extension, supported: true };
 }
 
 export interface MediaCandidate extends MediaTypeInfo {
@@ -61,16 +65,16 @@ export function sniffMedia(bytes: Uint8Array): MediaTypeInfo | null {
   if (bytes.length < 4) return null;
   // Images: PNG, JPEG, GIF, WebP, BMP.
   if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
-    return { kind: "image", mime: "image/png", extension: "png", supported: true };
+    return raster("image/png");
   }
   if (startsWith(bytes, [0xff, 0xd8, 0xff])) {
-    return { kind: "image", mime: "image/jpeg", extension: "jpg", supported: true };
+    return raster("image/jpeg");
   }
   if (ascii(bytes, 0, "GIF87a") || ascii(bytes, 0, "GIF89a")) {
-    return { kind: "image", mime: "image/gif", extension: "gif", supported: true };
+    return raster("image/gif");
   }
   if (startsWith(bytes, [0x42, 0x4d]) && bytes.length >= 14) {
-    return { kind: "image", mime: "image/bmp", extension: "bmp", supported: true };
+    return raster("image/bmp");
   }
   if (bytes[0] === 0x3c) {
     // SVG is text/XML; it is recognised only so the user gets an explicit unsupported card with
@@ -82,7 +86,7 @@ export function sniffMedia(bytes: Uint8Array): MediaTypeInfo | null {
   }
   if (ascii(bytes, 0, "RIFF") && bytes.length >= 12) {
     if (ascii(bytes, 8, "WEBP")) {
-      return { kind: "image", mime: "image/webp", extension: "webp", supported: true };
+      return raster("image/webp");
     }
     if (ascii(bytes, 8, "WAVE")) {
       return { kind: "audio", mime: "audio/wav", extension: "wav", supported: true };
@@ -121,16 +125,6 @@ export function sniffMedia(bytes: Uint8Array): MediaTypeInfo | null {
   return null;
 }
 
-export function formatMediaSize(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${bytes} B`;
-}
-
-export function mediaPlaceholder(info: MediaTypeInfo, bytes: number): string {
-  return `[${info.mime} · ${formatMediaSize(bytes)}]`;
-}
-
 export function bytesOf(value: unknown): Uint8Array | null {
   if (value instanceof Uint8Array) return value;
   if (value instanceof ArrayBuffer) return new Uint8Array(value);
@@ -142,6 +136,11 @@ export function mediaOfValue(value: unknown): { info: MediaTypeInfo; bytes: Uint
   if (!bytes) return null;
   const info = sniffMedia(bytes);
   return info ? { info, bytes } : null;
+}
+
+/** Whether a candidate may create a Blob and enter a media element in this webview. */
+export function canPreviewMedia(byteLength: number): boolean {
+  return byteLength <= MAX_MEDIA_PREVIEW_BYTES;
 }
 
 function appendPath(path: readonly string[], segment: string): string[] {
@@ -240,15 +239,4 @@ export function suggestMediaFileName(
     .replace(/[^A-Za-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "");
   return `${segments || "media"}.${candidate.extension}`;
-}
-
-/** Base64 without spreading a multi-megabyte array into `String.fromCharCode`. */
-export function bytesToBase64(bytes: Uint8Array): string {
-  const chunks: string[] = [];
-  const block = 0x8000;
-  for (let offset = 0; offset < bytes.length; offset += block) {
-    const slice = bytes.subarray(offset, Math.min(bytes.length, offset + block));
-    chunks.push(String.fromCharCode.apply(null, slice as unknown as number[]));
-  }
-  return btoa(chunks.join(""));
 }
