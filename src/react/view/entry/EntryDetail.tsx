@@ -7,17 +7,13 @@ import { createPortal } from "react-dom";
 import type { DataNode } from "antd/es/tree";
 import type { JsonlEntryDetail } from "../../../common/jsonlTypes.ts";
 import { JSONL_MAX_LINE_BYTES } from "../../../common/jsonlTypes.ts";
-import { embeddedMediaBytes, parseEmbeddedMedia } from "../../../common/embeddedImage.ts";
-import { looksLikeMarkdown } from "@/common/markdownDetect";
-import { MAX_MEDIA_SAVE_BYTES, type MediaSaveResult } from "../../../common/mediaSaveTypes.ts";
-import { SUMMARY_CHARS, VALUE_PANEL_MAX_CHARS } from "../../../common/recordConstants.ts";
+import { SUMMARY_CHARS } from "../../../common/recordConstants.ts";
 import {
   AUTO_EXPAND_LIMIT,
   EXPAND_ALL_CONFIRM,
   ROW_HEIGHT,
   buildEntryModel,
   formatBytes,
-  fullValueText,
   isComposite,
   jsonText,
   makePathKey,
@@ -30,18 +26,10 @@ import {
 import EntryValuePanel from "./EntryValuePanel.tsx";
 import { chipClass, chipLabel, toAntdNodes } from "./entryTreeAdapter.tsx";
 import { detailKeyAction } from "./entryKeys.ts";
-import {
-  collapsedChars,
-  rawSummary,
-  readActiveValue,
-  readCopyPath,
-  readPanel,
-  readSelection,
-} from "./entrySelection.ts";
+import { rawSummary, readActiveValue, readCopyPath } from "./entrySelection.ts";
 import { MOTION_BASE_MS, MOTION_FAST_MS, motionEnabled } from "../../util/motion.ts";
-import { sendMediaSave } from "../../util/mediaSave.ts";
-import { handler } from "../../util/vscode.ts";
-import { JSON_CONTAINER_PARSE_MAX_CHARS } from "../../util/jsonTokens.ts";
+import { useEntryMediaSave } from "./useEntryMediaSave.ts";
+import { useEntryValuePresentation } from "./useEntryValuePresentation.ts";
 
 export type DetailMode = "tree" | "raw";
 
@@ -88,11 +76,24 @@ export default function EntryDetail({
   const [expanded, setExpanded] = useState<React.Key[] | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [copied, setCopied] = useState<"value" | "path" | null>(null);
-  const [saveNotice, setSaveNotice] = useState<string | null>(null);
-  const saveTimer = useRef(0);
   /** The selection panel under the tree; collapsed by default so the tree keeps its height. */
   const [valueOpen, setValueOpen] = useState(false);
   const [lastSelectionKey, setLastSelectionKey] = useState("");
+  const {
+    selection,
+    media,
+    markdown,
+    selectionKey,
+    panelText,
+    jsonPanelText,
+    valueChars,
+    panelNotice,
+  } = useEntryValuePresentation({ entry, activeKey, index, entryLabel, valueOpen });
+  const { saveNotice, saveMedia, resetSaveNotice } = useEntryMediaSave({
+    selection,
+    media,
+    index,
+  });
 
   // The model decides its own depth budget, so render no longer has to count first and then
   // build. A search reveal needs the whole path, so it is eager.
@@ -145,16 +146,9 @@ export default function EntryDetail({
   useEffect(
     () => () => {
       window.clearTimeout(copyTimer.current);
-      window.clearTimeout(saveTimer.current);
     },
     [],
   );
-
-  const showSaveNotice = useCallback((text: string) => {
-    setSaveNotice(text);
-    window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => setSaveNotice(null), 4000);
-  }, []);
 
   const flash = useCallback((kind: "value" | "path") => {
     setCopied(kind);
@@ -176,137 +170,14 @@ export default function EntryDetail({
 
   const activeValue = useCallback(() => readActiveValue(entry, activeKey), [entry, activeKey]);
 
-  /**
-   * The selection panel is the only full-text channel (ADR-0030). `readSelection` owns the
-   * rules (root fallback, error lines, active key, labels); the full text is built only when
-   * the panel opens, because stringifying a whole subtree for a bar the user may never expand
-   * is the expensive half.
-   */
-  const selection = useMemo(
-    () => readSelection(entry, activeKey, index, entryLabel),
-    [entry, activeKey, index, entryLabel],
-  );
-  const media =
-    selection && typeof selection.value === "string" ? parseEmbeddedMedia(selection.value) : null;
-  const markdown =
-    selection?.source === "value" &&
-    typeof selection.value === "string" &&
-    !media &&
-    looksLikeMarkdown(selection.value);
-  const jsonValue = useMemo(() => {
-    if (selection?.source !== "value" || media || markdown) return null;
-    const value = selection.value;
-    if (value && typeof value === "object") return value;
-    if (typeof value !== "string" || value.length > JSON_CONTAINER_PARSE_MAX_CHARS) {
-      return null;
-    }
-    const trimmed = value.trim();
-    if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return null;
-    try {
-      const parsed = JSON.parse(trimmed) as unknown;
-      return parsed && typeof parsed === "object" ? parsed : null;
-    } catch {
-      return null;
-    }
-  }, [media, markdown, selection]);
-  const selectionKey = selection ? `${index}:${selection.source}:${selection.panelPath}` : "";
-  const saveMedia = useCallback(async () => {
-    if (!selection || typeof selection.value !== "string" || !media) return;
-    const image = media.kind === "image";
-    if (media.bytes > MAX_MEDIA_SAVE_BYTES) {
-      showSaveNotice(
-        $t(image ? "jsonl.imageTooLarge" : "parquet.mediaTooLarge", {
-          max: String(MAX_MEDIA_SAVE_BYTES / 1024 / 1024),
-        }),
-      );
-      return;
-    }
-    const bytes = embeddedMediaBytes(selection.value);
-    if (!bytes) {
-      showSaveNotice(
-        $t(image ? "jsonl.imageSaveFailed" : "parquet.mediaSaveFailed", {
-          error: image ? "Invalid image data" : "Invalid media data",
-        }),
-      );
-      return;
-    }
-    try {
-      const result = await sendMediaSave(
-        handler,
-        bytes,
-        `${image ? "image" : "media"}-${index + 1}.${media.extension}`,
-      );
-      if (result === "too-large") {
-        showSaveNotice(
-          $t(image ? "jsonl.imageTooLarge" : "parquet.mediaTooLarge", {
-            max: String(MAX_MEDIA_SAVE_BYTES / 1024 / 1024),
-          }),
-        );
-      }
-    } catch (cause) {
-      showSaveNotice(
-        $t(image ? "jsonl.imageSaveFailed" : "parquet.mediaSaveFailed", {
-          error: cause instanceof Error ? cause.message : String(cause),
-        }),
-      );
-    }
-  }, [selection, media, index, showSaveNotice]);
-
-  useEffect(() => {
-    handler.on("mediaSaveResult", (payload: MediaSaveResult | undefined) => {
-      if (!payload || payload.cancelled) return;
-      const image = media?.kind === "image";
-      if (payload.saved) {
-        showSaveNotice(
-          $t(image ? "jsonl.imageSaved" : "parquet.mediaSaved", { path: payload.path ?? "" }),
-        );
-      } else {
-        showSaveNotice(
-          $t(image ? "jsonl.imageSaveFailed" : "parquet.mediaSaveFailed", {
-            error: payload.error ?? "Unknown error",
-          }),
-        );
-      }
-    });
-  }, [media?.kind, showSaveNotice]);
-
   // Selecting an inline media leaf opens the value panel immediately, like parquet media.
   // Adjust state during render (not in an effect) so the panel is already open on the first
   // committed paint; a user who closes it on the same leaf is not forced open again.
   if (selectionKey !== lastSelectionKey) {
     setLastSelectionKey(selectionKey);
-    setSaveNotice(null);
+    resetSaveNotice();
     if (media) setValueOpen(true);
   }
-  const panelText = useMemo(
-    () => (valueOpen && selection ? readPanel(selection) : null),
-    [valueOpen, selection],
-  );
-  const jsonPanelText = useMemo(
-    () =>
-      valueOpen && jsonValue !== null ? fullValueText(jsonValue, VALUE_PANEL_MAX_CHARS) : null,
-    [jsonValue, valueOpen],
-  );
-  const valueChars = panelText?.chars ?? (selection ? collapsedChars(selection) : null);
-
-  /** Says what was cut, whichever budget cut it: the panel's or the host's text cap. */
-  const panelNotice = useMemo(() => {
-    if (!selection || !panelText) return null;
-    if (panelText.truncated) {
-      return $t("jsonl.valueTruncated", {
-        shown: panelText.text.length.toLocaleString(),
-        total: panelText.chars.toLocaleString(),
-      });
-    }
-    if (selection.source === "text" && entry?.textTruncated) {
-      return $t("jsonl.valueTruncated", {
-        shown: entry.text.length.toLocaleString(),
-        total: entry.textChars.toLocaleString(),
-      });
-    }
-    return null;
-  }, [entry, panelText, selection]);
-
   /** One adapter build per entry/expansion change; it used to run on every render. */
   const [loadedChildren, setLoadedChildren] = useState<Map<string, NodeModel[]>>(() => new Map());
   const treeData = useMemo<DataNode[]>(() => {
