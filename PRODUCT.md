@@ -79,6 +79,8 @@ minified 顶层数组。
   字符串可切 Markdown/Raw，错误行与普通文本保持原路径（ADR-0041）。
 - 两套值面板共享 JSON 语法 tokenizer：JSONL/JSON 的对象、数组和 JSON 字符串默认 Formatted（最多
   20,000 字符着色），Raw 保留分块全文；大型 JSON 默认 Raw，避免先只看到截断预览（ADR-0042）。
+- JSONL/JSON 的 data URL 媒体与 parquet 共享 MIME/扩展名元数据：除光栅图片外，音频与视频也可在
+  值面板里预览（按需解码为 Blob，不自动播放）并另存为；超过 128 MB 只保留另存（ADR-0043）。
 - JSONL：左目录右详情；字节留在宿主，webview 只拿摘要加当前一条；全文件搜索按批流式返回并带上下文。
   目录优先显示身份标签（顶层身份键；该键是对象时再读一层）；摘要只有一个数 `SUMMARY_CHARS = 120`（建树、
   详情头、Raw 默认、目录标签与搜索片段同一口径，超出补 `… (N chars)`），没有 wrap 模式，所有条目固定
@@ -143,7 +145,7 @@ minified 顶层数组。
 - `scripts/ui-verify/` —— 无头浏览器场景与 fixture（含构造的 parquet/JSONL 文件）；断言 DOM 与交互帧间隔。
 - `scripts/perf/` —— 字节数与耗时预算；大文件缓存在本地。
 - `test/unit/`、`test/smoke/` —— 纯逻辑与真实宿主两层。
-- `docs/adr/0001`–`0042`、`GLOSSARY.md`、`CHANGELOG.md` —— 决策、术语与逐版说明。
+- `docs/adr/0001`–`0043`、`GLOSSARY.md`、`CHANGELOG.md` —— 决策、术语与逐版说明。
 - **没有的**（未来工作不得编造）：用户评价、安装量、Marketplace 评分、外部基准对比、用户研究、付费/商业
   承诺；以及未经闸门与截图验证的能力（本文件只记录证据在手的东西）。
 

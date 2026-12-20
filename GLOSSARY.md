@@ -84,7 +84,9 @@ _Avoid_: Markdown 查看器（不是新 viewer/新格式）、把任意字符串
 
 **Media preview（媒体预览）**:
 parquet 值面板里的媒体卡片与按需创建的播放器/图片；卡片先显示类型、大小、路径和另存为，
-用户激活后才创建该候选的 Blob URL。它是值面板的一种内容，不是新的 viewer 或 Format。
+用户激活后才创建该候选的 Blob URL。JSONL/JSON 值面板里的图片/音频/视频 data URL 也属于这一
+类内容：图片直接用 data URL，音频/视频进入预览时才解码为本地 Blob，且不自动播放（ADR-0043）。
+它是值面板的一种内容，不是新的 viewer 或 Format。
 _Avoid_: 视频查看器、媒体格式支持
 
 **Search scope（搜索范围）**:

@@ -311,4 +311,59 @@ export default [
       return "JSON array preview: inline image leaf shows summary, auto-opens, decodes 4×4, Raw works";
     },
   },
+  {
+    name: "jsonl-audio-value",
+    async run({ page, base }) {
+      await openJsonl(page, base, "dark", "&audio=1");
+      await jumpJsonl(page, 18);
+      await page.evaluate(`(() => {
+        const value = [...document.querySelectorAll('.jsonl-detail__tree .jsonl-val')]
+          .find((node) => node.innerText.includes('audio/wav'));
+        const wrapper = value?.closest('.ant-tree-treenode')?.querySelector('.ant-tree-node-content-wrapper');
+        wrapper?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      })()`);
+      const previewed = await page.waitFor(
+        `!!document.querySelector('.jsonl-valuebar__audio')`,
+        4000,
+      );
+      expect(previewed, "audio data URL did not auto-open its preview");
+      const state = json(
+        await page.evaluate(`JSON.stringify({
+          path: document.querySelector('.jsonl-valuebar__path')?.innerText ?? null,
+          preview: document.querySelector('.jsonl-valuebar__preview')?.innerText ?? null,
+          expanded: document.querySelector('.jsonl-valuebar__toggle')?.getAttribute('aria-expanded'),
+          tabs: document.querySelectorAll('.jsonl-valuebar__view').length,
+          meta: document.querySelector('.jsonl-valuebar__image-meta')?.innerText ?? null,
+          controls: document.querySelector('.jsonl-valuebar__audio')?.hasAttribute('controls') ?? false,
+          autoplay: document.querySelector('.jsonl-valuebar__audio')?.hasAttribute('autoplay') ?? false,
+        })`),
+      );
+      expect(state.path === "audio", `audio path is ${state.path}`);
+      expect(
+        state.preview === "[audio/wav · 52 B]" && state.expanded === "true" && state.tabs === 2,
+        `audio state: ${JSON.stringify(state)}`,
+      );
+      expect(state.meta === "audio/wav · 52 B", `audio meta is ${state.meta}`);
+      expect(state.controls && !state.autoplay, "audio preview controls/autoplay contract broke");
+      await page.evaluate(`document.querySelector('.jsonl-valuebar__save')?.click()`);
+      await page.sleep(150);
+      const saves = json(await page.evaluate(`JSON.stringify(window.__mediaSaveRequests ?? [])`));
+      expect(saves.length === 1, `audio save emitted ${saves.length} requests`);
+      expect(
+        saves[0].fileName === "media-18.wav" && saves[0].totalBytes === 52 && saves[0].chunks === 1,
+        `audio save: ${JSON.stringify(saves[0])}`,
+      );
+      await page.evaluate(
+        `[...document.querySelectorAll('.jsonl-valuebar__view')].find((b) => b.innerText === 'Raw')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
+      );
+      expect(
+        await page.waitFor(
+          `(document.querySelector('.jsonl-valuebar__scroll')?.textContent ?? '').includes('data:audio/wav;base64,UklGR')`,
+          2000,
+        ),
+        "audio Raw tab did not show the data URL",
+      );
+      return "audio data URL shows shared media metadata, previews without autoplay, saves as .wav and keeps Raw";
+    },
+  },
 ];

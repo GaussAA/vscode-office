@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  embeddedMediaBytes,
+  embeddedMediaSummary,
   embeddedImageBytes,
   embeddedImageSummary,
+  parseEmbeddedMedia,
   parseEmbeddedImage,
 } from "@/common/embeddedImage";
 import { preview } from "@/react/view/entry/entryFormat";
@@ -63,4 +66,33 @@ test("embedded image: bytes decode only for explicit save and malformed base64 f
   assert.equal(embeddedImageBytes("data:image/png;base64,not-base64"), null);
   assert.equal(embeddedImageBytes("data:image/svg+xml;base64,AAAA"), null);
   assert.equal(embeddedImageBytes(null), null);
+});
+
+test("embedded media: audio and video data URLs use shared media metadata", () => {
+  assert.deepEqual(parseEmbeddedMedia(dataUrl("audio/wav")), {
+    kind: "audio",
+    mime: "audio/wav",
+    extension: "wav",
+    supported: true,
+    bytes: 3_000,
+  });
+  assert.deepEqual(parseEmbeddedMedia(dataUrl("audio/mpeg")), {
+    kind: "audio",
+    mime: "audio/mpeg",
+    extension: "mp3",
+    supported: true,
+    bytes: 3_000,
+  });
+  assert.equal(parseEmbeddedMedia(dataUrl("video/mp4"))?.extension, "mp4");
+  assert.equal(parseEmbeddedMedia(dataUrl("video/webm"))?.kind, "video");
+  assert.equal(parseEmbeddedMedia(dataUrl("audio/x-wav"))?.mime, "audio/wav");
+  assert.equal(parseEmbeddedImage(dataUrl("audio/wav")), null);
+  assert.equal(parseEmbeddedMedia(dataUrl("image/svg+xml")), null);
+  assert.equal(embeddedMediaSummary(dataUrl("audio/wav")), "[audio/wav · 2.9 KB]");
+  assert.equal(preview(dataUrl("audio/wav")), "[audio/wav · 2.9 KB]");
+  assert.deepEqual(
+    Array.from(embeddedMediaBytes("data:audio/wav;base64,UklGRg==") ?? []),
+    [0x52, 0x49, 0x46, 0x46],
+  );
+  assert.equal(embeddedMediaBytes(dataUrl("audio/wav", "not-base64")), null);
 });

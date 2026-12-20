@@ -142,9 +142,11 @@ lists entries, the right pane renders the selected entry as a tree (or as raw te
   `Copy value` always copies the whole value. Lines that cannot be parsed (`invalid`) or are
   above the 8 MB parse limit (`too-large`) read their raw text in the same panel instead of
   flooding the body.
-- **Inline images preview and save.** A selected `data:image/...;base64,...` leaf gets Image/Raw
-  tabs and only that leaf is decoded. **Save as…** decodes on demand and writes the original
-  bytes through the same chunked dialog path as parquet media (1 MB chunks, 256 MB max).
+- **Inline media previews and saves.** Selected image, audio and video data-URL leaves share
+  the same MIME/extension metadata as parquet media and get Preview/Raw tabs. Images use the
+  data URL; audio/video decode to a local Blob only in Preview, never autoplay. **Save as…**
+  decodes on demand and writes the original bytes through the same chunked dialog path as
+  parquet media (1 MB chunks, 256 MB max).
 - **The limits say so.** A line above 8 MB is shown as raw text instead of a tree; the raw text
   is capped at 1,000,000 characters with a notice; the tree reports its 20,000-node cap instead
   of ending without a word.

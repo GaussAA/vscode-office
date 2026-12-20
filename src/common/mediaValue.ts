@@ -31,6 +31,37 @@ export const RASTER_IMAGE_TYPES: Record<string, RasterImageType> = {
   "image/bmp": { mime: "image/bmp", format: "bmp", extension: "bmp" },
 };
 
+/**
+ * Data-URL media types the JSONL/JSON value panel may preview. This mirrors the supported
+ * containers parquet sniffs from raw bytes; MIME aliases map to the canonical type so save
+ * filenames and labels agree across both sources.
+ */
+export const EMBEDDED_MEDIA_TYPES: Record<string, MediaTypeInfo> = {
+  ...Object.fromEntries(
+    Object.values(RASTER_IMAGE_TYPES).map((type): [string, MediaTypeInfo] => [
+      type.mime,
+      { kind: "image", mime: type.mime, extension: type.extension, supported: true },
+    ]),
+  ),
+  "image/jpg": { kind: "image", mime: "image/jpeg", extension: "jpg", supported: true },
+  "audio/wav": { kind: "audio", mime: "audio/wav", extension: "wav", supported: true },
+  "audio/x-wav": { kind: "audio", mime: "audio/wav", extension: "wav", supported: true },
+  "audio/mpeg": { kind: "audio", mime: "audio/mpeg", extension: "mp3", supported: true },
+  "audio/mp3": { kind: "audio", mime: "audio/mpeg", extension: "mp3", supported: true },
+  "audio/ogg": { kind: "audio", mime: "audio/ogg", extension: "ogg", supported: true },
+  "audio/flac": { kind: "audio", mime: "audio/flac", extension: "flac", supported: true },
+  "audio/mp4": { kind: "audio", mime: "audio/mp4", extension: "m4a", supported: true },
+  "audio/x-m4a": { kind: "audio", mime: "audio/mp4", extension: "m4a", supported: true },
+  "video/mp4": { kind: "video", mime: "video/mp4", extension: "mp4", supported: true },
+  "video/webm": { kind: "video", mime: "video/webm", extension: "webm", supported: true },
+  "video/quicktime": {
+    kind: "video",
+    mime: "video/quicktime",
+    extension: "mov",
+    supported: true,
+  },
+};
+
 export function formatMediaSize(bytes: number): string {
   if (bytes >= 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
   if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;

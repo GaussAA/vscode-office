@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **JSON syntax highlighting in the JSONL/JSON value panel.** The shared tokenizer now colours
   JSON containers and JSON-looking strings up to 20,000 characters in a Formatted view; Raw
   keeps the full chunked text. Large JSON values open in Raw by default.
+- **Audio and video data URLs in the JSONL/JSON value panel.** Data-URL media now shares the
+  same MIME and extension metadata as parquet media. Audio/video previews decode to a local
+  Blob only when shown, never autoplay, and Save As uses the shared chunked protocol.
 
 ### Added
 

@@ -1,5 +1,5 @@
 import type { JsonlEntryDetail } from "../../../common/jsonlTypes.ts";
-import { embeddedImageSummary } from "../../../common/embeddedImage.ts";
+import { embeddedMediaSummary } from "../../../common/embeddedImage.ts";
 import {
   MAX_TEXT_CHARS,
   SUMMARY_CHARS,
@@ -52,7 +52,7 @@ function firstLine(text: string): string {
 
 function readPreview(value: unknown): string {
   if (isComposite(value)) return preview(value);
-  if (typeof value === "string") return embeddedImageSummary(value) ?? firstLine(value);
+  if (typeof value === "string") return embeddedMediaSummary(value) ?? firstLine(value);
   return firstLine(String(value));
 }
 

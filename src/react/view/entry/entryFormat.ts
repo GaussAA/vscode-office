@@ -12,7 +12,7 @@
 
 import { SUMMARY_CHARS } from "@/common/recordConstants";
 import { toDisplayText } from "@/common/displayText";
-import { embeddedImageSummary } from "@/common/embeddedImage";
+import { embeddedMediaSummary } from "@/common/embeddedImage";
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -189,7 +189,7 @@ export function preview(value: unknown, highlight?: string): string {
   if (Array.isArray(value)) return "[…]";
   if (typeof value === "object") return "{…}";
   if (typeof value === "string") {
-    return embeddedImageSummary(value) ?? stringSummary(value, highlight);
+    return embeddedMediaSummary(value) ?? stringSummary(value, highlight);
   }
   if (typeof value === "bigint") return `${value}n`;
   return toDisplayText(value);

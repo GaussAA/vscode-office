@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import type { DataNode } from "antd/es/tree";
 import type { JsonlEntryDetail } from "../../../common/jsonlTypes.ts";
 import { JSONL_MAX_LINE_BYTES } from "../../../common/jsonlTypes.ts";
-import { embeddedImageBytes, parseEmbeddedImage } from "../../../common/embeddedImage.ts";
+import { embeddedMediaBytes, parseEmbeddedMedia } from "../../../common/embeddedImage.ts";
 import { looksLikeMarkdown } from "@/common/markdownDetect";
 import { MAX_MEDIA_SAVE_BYTES, type MediaSaveResult } from "../../../common/mediaSaveTypes.ts";
 import { SUMMARY_CHARS, VALUE_PANEL_MAX_CHARS } from "../../../common/recordConstants.ts";
@@ -186,15 +186,15 @@ export default function EntryDetail({
     () => readSelection(entry, activeKey, index, entryLabel),
     [entry, activeKey, index, entryLabel],
   );
-  const image =
-    selection && typeof selection.value === "string" ? parseEmbeddedImage(selection.value) : null;
+  const media =
+    selection && typeof selection.value === "string" ? parseEmbeddedMedia(selection.value) : null;
   const markdown =
     selection?.source === "value" &&
     typeof selection.value === "string" &&
-    !image &&
+    !media &&
     looksLikeMarkdown(selection.value);
   const jsonValue = useMemo(() => {
-    if (selection?.source !== "value" || image || markdown) return null;
+    if (selection?.source !== "value" || media || markdown) return null;
     const value = selection.value;
     if (value && typeof value === "object") return value;
     if (typeof value !== "string" || value.length > JSON_CONTAINER_PARSE_MAX_CHARS) {
@@ -208,56 +208,75 @@ export default function EntryDetail({
     } catch {
       return null;
     }
-  }, [image, markdown, selection]);
+  }, [media, markdown, selection]);
   const selectionKey = selection ? `${index}:${selection.source}:${selection.panelPath}` : "";
-  const saveImage = useCallback(async () => {
-    if (!selection || typeof selection.value !== "string" || !image) return;
-    if (image.bytes > MAX_MEDIA_SAVE_BYTES) {
+  const saveMedia = useCallback(async () => {
+    if (!selection || typeof selection.value !== "string" || !media) return;
+    const image = media.kind === "image";
+    if (media.bytes > MAX_MEDIA_SAVE_BYTES) {
       showSaveNotice(
-        $t("jsonl.imageTooLarge", { max: String(MAX_MEDIA_SAVE_BYTES / 1024 / 1024) }),
+        $t(image ? "jsonl.imageTooLarge" : "parquet.mediaTooLarge", {
+          max: String(MAX_MEDIA_SAVE_BYTES / 1024 / 1024),
+        }),
       );
       return;
     }
-    const bytes = embeddedImageBytes(selection.value);
+    const bytes = embeddedMediaBytes(selection.value);
     if (!bytes) {
-      showSaveNotice($t("jsonl.imageSaveFailed", { error: "Invalid image data" }));
+      showSaveNotice(
+        $t(image ? "jsonl.imageSaveFailed" : "parquet.mediaSaveFailed", {
+          error: image ? "Invalid image data" : "Invalid media data",
+        }),
+      );
       return;
     }
-    const extension = image.format === "jpeg" ? "jpg" : image.format;
     try {
-      const result = await sendMediaSave(handler, bytes, `image-${index + 1}.${extension}`);
+      const result = await sendMediaSave(
+        handler,
+        bytes,
+        `${image ? "image" : "media"}-${index + 1}.${media.extension}`,
+      );
       if (result === "too-large") {
         showSaveNotice(
-          $t("jsonl.imageTooLarge", { max: String(MAX_MEDIA_SAVE_BYTES / 1024 / 1024) }),
+          $t(image ? "jsonl.imageTooLarge" : "parquet.mediaTooLarge", {
+            max: String(MAX_MEDIA_SAVE_BYTES / 1024 / 1024),
+          }),
         );
       }
     } catch (cause) {
       showSaveNotice(
-        $t("jsonl.imageSaveFailed", {
+        $t(image ? "jsonl.imageSaveFailed" : "parquet.mediaSaveFailed", {
           error: cause instanceof Error ? cause.message : String(cause),
         }),
       );
     }
-  }, [selection, image, index, showSaveNotice]);
+  }, [selection, media, index, showSaveNotice]);
 
   useEffect(() => {
     handler.on("mediaSaveResult", (payload: MediaSaveResult | undefined) => {
       if (!payload || payload.cancelled) return;
+      const image = media?.kind === "image";
       if (payload.saved) {
-        showSaveNotice($t("jsonl.imageSaved", { path: payload.path ?? "" }));
+        showSaveNotice(
+          $t(image ? "jsonl.imageSaved" : "parquet.mediaSaved", { path: payload.path ?? "" }),
+        );
       } else {
-        showSaveNotice($t("jsonl.imageSaveFailed", { error: payload.error ?? "Unknown error" }));
+        showSaveNotice(
+          $t(image ? "jsonl.imageSaveFailed" : "parquet.mediaSaveFailed", {
+            error: payload.error ?? "Unknown error",
+          }),
+        );
       }
     });
-  }, [showSaveNotice]);
+  }, [media?.kind, showSaveNotice]);
 
-  // Selecting an inline image leaf opens the value panel immediately, like parquet media.
+  // Selecting an inline media leaf opens the value panel immediately, like parquet media.
   // Adjust state during render (not in an effect) so the panel is already open on the first
   // committed paint; a user who closes it on the same leaf is not forced open again.
   if (selectionKey !== lastSelectionKey) {
     setLastSelectionKey(selectionKey);
     setSaveNotice(null);
-    if (image) setValueOpen(true);
+    if (media) setValueOpen(true);
   }
   const panelText = useMemo(
     () => (valueOpen && selection ? readPanel(selection) : null),
@@ -586,18 +605,18 @@ export default function EntryDetail({
       path={selection.panelPath}
       preview={selection.preview}
       typeLabel={selection.typeLabel}
-      chars={image ? null : valueChars}
+      chars={media ? null : valueChars}
       open={valueOpen}
       panel={panelText}
       notice={panelNotice}
       toggleRef={toggleRef}
       onToggle={toggleValue}
-      image={image}
+      media={media}
       markdown={markdown}
       jsonText={jsonPanelText}
-      imageUrl={image && typeof selection.value === "string" ? selection.value : null}
-      onSaveImage={image ? saveImage : null}
-      saveNotice={image ? saveNotice : null}
+      mediaUrl={media && typeof selection.value === "string" ? selection.value : null}
+      onSaveMedia={media ? saveMedia : null}
+      saveNotice={media ? saveNotice : null}
       viewKey={selectionKey}
     />
   ) : null;

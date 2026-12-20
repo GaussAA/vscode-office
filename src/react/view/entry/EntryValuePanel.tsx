@@ -1,9 +1,48 @@
 import { $t } from "../../i18n/i18nConfig.ts";
-import { useMemo, useState, type RefObject } from "react";
-import type { EmbeddedImageInfo } from "@/common/embeddedImage";
+import { useEffect, useMemo, useState, type RefObject } from "react";
+import { embeddedMediaBytes, type EmbeddedMediaInfo } from "@/common/embeddedImage";
+import { MAX_MEDIA_PREVIEW_BYTES } from "@/common/mediaSaveTypes";
 import { chunkText, formatBytes, type ValueText } from "./entryFormat.ts";
 import MarkdownContent from "../shared/MarkdownContent.tsx";
 import { JSON_PREVIEW_LIMIT, tokenizeJson } from "../../util/jsonTokens.ts";
+
+function EmbeddedMediaPlayer({
+  dataUrl,
+  mime,
+  kind,
+}: {
+  dataUrl: string;
+  mime: string;
+  kind: "audio" | "video";
+}) {
+  const [url] = useState<string | null>(() => {
+    const bytes = embeddedMediaBytes(dataUrl);
+    if (!bytes) return null;
+    const buffer = bytes.buffer.slice(
+      bytes.byteOffset,
+      bytes.byteOffset + bytes.byteLength,
+    ) as ArrayBuffer;
+    return URL.createObjectURL(new Blob([buffer], { type: mime }));
+  });
+  useEffect(
+    () => () => {
+      if (url) URL.revokeObjectURL(url);
+    },
+    [url],
+  );
+  if (!url) {
+    return (
+      <div className="jsonl-valuebar__image-error" role="alert">
+        {$t("jsonl.imageLoadFailed")}
+      </div>
+    );
+  }
+  return kind === "audio" ? (
+    <audio className="jsonl-valuebar__audio" controls src={url} />
+  ) : (
+    <video className="jsonl-valuebar__video" controls src={url} />
+  );
+}
 
 interface Props {
   path: string;
@@ -17,16 +56,16 @@ interface Props {
   notice?: string | null;
   toggleRef: RefObject<HTMLButtonElement | null>;
   onToggle: () => void;
-  /** Parsed data URL info when the selected leaf is an inline raster image. */
-  image: EmbeddedImageInfo | null;
+  /** Parsed data URL info when the selected leaf is inline image/audio/video media. */
+  media: EmbeddedMediaInfo | null;
   /** A parsed string that reads as Markdown; Formatted renders it, Raw keeps the source. */
   markdown: boolean;
   /** Pretty JSON for a container or JSON-looking string; null for every other value. */
   jsonText: ValueText | null;
-  imageUrl: string | null;
-  /** Save the selected inline image through the shared host dialog; null when unavailable. */
-  onSaveImage?: (() => void) | null;
-  /** Last Save As result for the selected image, shown inline in the meta row. */
+  mediaUrl: string | null;
+  /** Save the selected inline media through the shared host dialog; null when unavailable. */
+  onSaveMedia?: (() => void) | null;
+  /** Last Save As result for the selected media, shown inline in the meta row. */
   saveNotice?: string | null;
   /** Stable identity of the selected value; Image/Raw and zoom state reset when it changes. */
   viewKey: string;
@@ -38,8 +77,8 @@ interface Props {
  *
  * Since ADR-0030 this is the only full-text channel, so the body renders in chunks
  * (`content-visibility` skips what is outside the scrollport) and has its own expand toggle:
- * reading a multi-megabyte value in a 200px strip is not reading. A base64 image leaf gets an
- * Image/Raw view switch; Image renders the picture and Raw keeps the full data URL readable.
+ * reading a multi-megabyte value in a 200px strip is not reading. A base64 media leaf gets a
+ * Preview/Raw view switch; Preview renders the image/audio/video and Raw keeps the data URL.
  */
 export default function EntryValuePanel({
   path,
@@ -51,19 +90,19 @@ export default function EntryValuePanel({
   notice,
   toggleRef,
   onToggle,
-  image,
+  media,
   markdown,
   jsonText,
-  imageUrl,
-  onSaveImage,
+  mediaUrl,
+  onSaveMedia,
   saveNotice,
   viewKey,
 }: Props) {
   const [expanded, setExpanded] = useState(false);
   const chunks = useMemo(() => (panel ? chunkText(panel.text) : []), [panel]);
-  const [view, setView] = useState<{ key: string; mode: "image" | "raw" }>({
+  const [view, setView] = useState<{ key: string; mode: "preview" | "raw" }>({
     key: "",
-    mode: "image",
+    mode: "preview",
   });
   const [zoom, setZoom] = useState<{ key: string; original: boolean }>({
     key: "",
@@ -83,7 +122,7 @@ export default function EntryValuePanel({
     key: string;
     mode: "formatted" | "raw";
   }>({ key: "", mode: "formatted" });
-  const mode = image && view.key === viewKey ? view.mode : "image";
+  const mode = media && view.key === viewKey ? view.mode : "preview";
   const markdownMode = markdown && markdownView.key === viewKey ? markdownView.mode : "formatted";
   const jsonMode =
     jsonText && jsonView.key === viewKey
@@ -105,7 +144,9 @@ export default function EntryValuePanel({
   const original = zoom.key === viewKey && zoom.original;
   const loaded =
     imageState.key === viewKey ? imageState : { key: viewKey, status: "loading" as const };
-  const showImage = !!image && !!imageUrl && mode === "image";
+  const showMedia =
+    !!media && !!mediaUrl && media.bytes <= MAX_MEDIA_PREVIEW_BYTES && mode === "preview";
+  const previewMedia = showMedia ? media : null;
   const dimensions =
     loaded.status === "loaded" && loaded.width && loaded.height
       ? ` · ${loaded.width}×${loaded.height}`
@@ -137,20 +178,22 @@ export default function EntryValuePanel({
       {open && panel && (
         <div className={`jsonl-valuebar__body${expanded ? " jsonl-valuebar__body--expanded" : ""}`}>
           <div className="jsonl-valuebar__meta">
-            {image && (
+            {media && (
               <div
                 className="jsonl-valuebar__views"
                 role="tablist"
-                aria-label={$t("jsonl.imageViewTabs")}
+                aria-label={
+                  media.kind === "image" ? $t("jsonl.imageViewTabs") : $t("parquet.mediaSection")
+                }
               >
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={mode === "image"}
-                  className={`jsonl-valuebar__view${mode === "image" ? " jsonl-valuebar__view--active" : ""}`}
-                  onClick={() => setView({ key: viewKey, mode: "image" })}
+                  aria-selected={mode === "preview"}
+                  className={`jsonl-valuebar__view${mode === "preview" ? " jsonl-valuebar__view--active" : ""}`}
+                  onClick={() => setView({ key: viewKey, mode: "preview" })}
                 >
-                  {$t("jsonl.imageTab")}
+                  {media.kind === "image" ? $t("jsonl.imageTab") : $t("parquet.mediaSection")}
                 </button>
                 <button
                   type="button"
@@ -163,10 +206,17 @@ export default function EntryValuePanel({
                 </button>
               </div>
             )}
-            {image && (
+            {media && (
               <span className="jsonl-valuebar__image-meta">
-                {image.mime}
-                {dimensions} · {formatBytes(image.bytes)}
+                {media.mime}
+                {media.kind === "image" ? dimensions : ""} · {formatBytes(media.bytes)}
+              </span>
+            )}
+            {media && media.bytes > MAX_MEDIA_PREVIEW_BYTES && (
+              <span className="jsonl-valuebar__notice">
+                {$t("parquet.mediaPreviewTooLarge", {
+                  max: String(MAX_MEDIA_PREVIEW_BYTES / 1024 / 1024),
+                })}
               </span>
             )}
             {markdown && (
@@ -222,8 +272,8 @@ export default function EntryValuePanel({
               </div>
             )}
             {notice && <span className="jsonl-valuebar__notice">{notice}</span>}
-            {image && onSaveImage && (
-              <button type="button" className="jsonl-valuebar__save" onClick={onSaveImage}>
+            {media && onSaveMedia && (
+              <button type="button" className="jsonl-valuebar__save" onClick={onSaveMedia}>
                 {$t("jsonl.saveImage")}
               </button>
             )}
@@ -241,37 +291,57 @@ export default function EntryValuePanel({
               {expanded ? $t("jsonl.shrinkValue") : $t("jsonl.expandValue")}
             </button>
           </div>
-          {showImage ? (
-            <div className="jsonl-valuebar__image-wrap">
-              {loaded.status === "error" ? (
-                <div className="jsonl-valuebar__image-error" role="alert">
-                  {$t("jsonl.imageLoadFailed")}
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  className="jsonl-valuebar__image-stage"
-                  onClick={() => setZoom({ key: viewKey, original: !original })}
-                  aria-label={$t("jsonl.imageZoomHint")}
-                  title={$t("jsonl.imageZoomHint")}
-                >
-                  <img
-                    className={`jsonl-valuebar__image${original ? " jsonl-valuebar__image--original" : ""}`}
-                    src={imageUrl}
-                    alt={path}
-                    onLoad={(event) =>
-                      setImageState({
-                        key: viewKey,
-                        status: "loaded",
-                        width: event.currentTarget.naturalWidth,
-                        height: event.currentTarget.naturalHeight,
-                      })
-                    }
-                    onError={() => setImageState({ key: viewKey, status: "error" })}
-                  />
-                </button>
-              )}
-            </div>
+          {previewMedia ? (
+            previewMedia.kind === "image" ? (
+              <div className="jsonl-valuebar__image-wrap">
+                {loaded.status === "error" ? (
+                  <div className="jsonl-valuebar__image-error" role="alert">
+                    {$t("jsonl.imageLoadFailed")}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="jsonl-valuebar__image-stage"
+                    onClick={() => setZoom({ key: viewKey, original: !original })}
+                    aria-label={$t("jsonl.imageZoomHint")}
+                    title={$t("jsonl.imageZoomHint")}
+                  >
+                    <img
+                      className={`jsonl-valuebar__image${original ? " jsonl-valuebar__image--original" : ""}`}
+                      src={mediaUrl ?? undefined}
+                      alt={path}
+                      onLoad={(event) =>
+                        setImageState({
+                          key: viewKey,
+                          status: "loaded",
+                          width: event.currentTarget.naturalWidth,
+                          height: event.currentTarget.naturalHeight,
+                        })
+                      }
+                      onError={() => setImageState({ key: viewKey, status: "error" })}
+                    />
+                  </button>
+                )}
+              </div>
+            ) : previewMedia.kind === "audio" ? (
+              <div className="jsonl-valuebar__media-wrap">
+                <EmbeddedMediaPlayer
+                  key={viewKey}
+                  dataUrl={mediaUrl ?? ""}
+                  mime={previewMedia.mime}
+                  kind="audio"
+                />
+              </div>
+            ) : (
+              <div className="jsonl-valuebar__media-wrap">
+                <EmbeddedMediaPlayer
+                  key={viewKey}
+                  dataUrl={mediaUrl ?? ""}
+                  mime={previewMedia.mime}
+                  kind="video"
+                />
+              </div>
+            )
           ) : jsonText && jsonMode === "formatted" && jsonTokens ? (
             <div className="jsonl-valuebar__scroll" tabIndex={0}>
               {jsonTokens.map((token, tokenIndex) => (

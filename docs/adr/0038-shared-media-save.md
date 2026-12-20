@@ -37,6 +37,7 @@ P0 为 parquet 内嵌媒体增加了另存为：webview 把字节按 1 MB 分块
   消息接线。
 - 本轮没有统一两套值面板的原始字节 vs data URL 来源识别，也没有把 parquet 解码移出 webview
   主线程；解码已由 ADR-0039 处理，Markdown 内容识别由 ADR-0041 共享，媒体来源适配仍各自保留。
+  data URL 的音频/视频 MIME 元数据由 ADR-0043 扩展到与 parquet 字节嗅探同一张表，但来源适配仍分开。
 
 ## 验证
 

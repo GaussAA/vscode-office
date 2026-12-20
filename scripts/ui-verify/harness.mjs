@@ -30,6 +30,8 @@ const WEBVIEW_ROOT = join(repoRoot, "out", "webview");
 // contain the common search terms id/processed, so adding it does not change search-hit badges.
 const TINY_PNG =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAABHSURBVBhXBcGhDYAADEXB71EYFAaSBoUBg8KgqKlhj27UDTvD406SMA24JlILUoxYzHhsZBxItWK143WR9SD1ifWN90v2xw9KgR1xzoG88QAAAABJRU5ErkJggg==";
+const TINY_WAV =
+  "data:audio/wav;base64,UklGRiwAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQgAAACAgICAgICAgA==";
 
 /** Shared fake-host half of the chunked Save As protocol for every route's bridge. */
 const MEDIA_SAVE_STUB = `
@@ -1290,13 +1292,9 @@ export function startHarness(fixtures, port = 0) {
             ? nestedFixtures()
             : url.searchParams.get("edge") === "1"
               ? edgeFixtures()
-              : url.searchParams.get("markdown") === "1"
+              : url.searchParams.get("audio") === "1"
                 ? (() => {
-                    const value = {
-                      id: 19,
-                      readme:
-                        '# JSONL README\n\nA **bold** paragraph with [docs](https://example.com/docs) and [bad](javascript:alert(1)).\n\n![remote](https://example.com/logo.png)\n\n<span onclick="window.__jsonlMarkdownXss = 1">unsafe</span>',
-                    };
+                    const value = { id: 20, audio: TINY_WAV };
                     const text = JSON.stringify(value);
                     return [
                       ...entries,
@@ -1308,12 +1306,35 @@ export function startHarness(fixtures, port = 0) {
                         size: text.length,
                         textChars: text.length,
                         textTruncated: false,
-                        label: "19",
+                        label: "20",
                         value,
                       },
                     ];
                   })()
-                : entries;
+                : url.searchParams.get("markdown") === "1"
+                  ? (() => {
+                      const value = {
+                        id: 19,
+                        readme:
+                          '# JSONL README\n\nA **bold** paragraph with [docs](https://example.com/docs) and [bad](javascript:alert(1)).\n\n![remote](https://example.com/logo.png)\n\n<span onclick="window.__jsonlMarkdownXss = 1">unsafe</span>',
+                      };
+                      const text = JSON.stringify(value);
+                      return [
+                        ...entries,
+                        {
+                          index: entries.length,
+                          kind: "value",
+                          raw: `${text.slice(0, 120)}…`,
+                          text,
+                          size: text.length,
+                          textChars: text.length,
+                          textTruncated: false,
+                          label: "19",
+                          value,
+                        },
+                      ];
+                    })()
+                  : entries;
       const stub =
         path === "/harness-json"
           ? jsonStub(

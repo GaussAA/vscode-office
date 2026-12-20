@@ -606,6 +606,30 @@
   max-height: 70vh;
 }
 
+.jsonl-valuebar__media-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border-radius: var(--jl-radius-sm);
+  background: var(--vscode-textCodeBlock-background, var(--jl-control));
+}
+
+.jsonl-valuebar__audio {
+  width: 100%;
+  max-width: 520px;
+}
+
+.jsonl-valuebar__video {
+  max-width: 100%;
+  max-height: 200px;
+  border-radius: var(--jl-radius-sm);
+}
+
+.jsonl-valuebar__body--expanded .jsonl-valuebar__video {
+  max-height: 70vh;
+}
+
 .jsonl-valuebar__image-stage {
   display: flex;
   flex: 0 0 auto;
