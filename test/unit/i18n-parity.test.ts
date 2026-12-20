@@ -54,13 +54,13 @@ const LOCALES = {
  * viewer (no partial jsonl block is shipped) carry four more missing keys until a native
  * translation of that viewer is done. P1's inline-image Save As adds four more JSONL strings,
  * translated in zh-cn/zh-tw and raising the same seven budgets by four.
- * German, French, Spanish and Brazilian Portuguese have complete JSONL/JSON and parquet chrome
- * translations, so their budgets are zero.
+ * German, French, Spanish, Brazilian Portuguese and Japanese have complete JSONL/JSON and
+ * parquet chrome translations, so their budgets are zero.
  */
 const MAX_MISSING: Record<string, number> = {
   "zh-cn": 0,
   "zh-tw": 0,
-  ja: 80,
+  ja: 0,
   de: 0,
   fr: 0,
   es: 0,
