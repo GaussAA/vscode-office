@@ -198,6 +198,8 @@ export async function launchBrowser({ headless = true, width = 1500, height = 85
       await page.setViewport({ width, height });
     },
     evaluate: (expression) => page.evaluate(expression),
+    /** Dedicated workers currently owned by this page, for the worker-decode assertion. */
+    workers: () => page.workers(),
     screenshot: async (file) => {
       await page.screenshot({ path: file });
     },

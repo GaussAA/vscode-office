@@ -28,7 +28,6 @@ import { ParquetSession, type PagingSnapshot } from "./parquetSession.ts";
 import { describeParquetFailure, findOversizedDictionary } from "./parquetError.ts";
 import {
   openParquetFile,
-  readParquetRows,
   type ParquetColumnInfo,
   type ParquetFileInfo,
 } from "@/common/parquetReader";
@@ -69,6 +68,7 @@ import { useParquetInspection } from "./useParquetInspection.ts";
 import { useParquetColumnLayout } from "./useParquetColumnLayout.ts";
 import { useParquetSiderResize } from "./useParquetSiderResize.ts";
 import { useParquetColumnFocus } from "./useParquetColumnFocus.ts";
+import { createParquetRowsReader, type ParquetRowsReader } from "./parquetWorkerClient.ts";
 
 /** Bound one batch request; a schema with hundreds of structured columns scans in clicks. */
 const STRUCTURED_SCAN_BATCH = 32;
@@ -190,6 +190,8 @@ function ParquetViewer({ dark }: { dark: boolean }) {
   const [cursor, setCursor] = useState<CellCursor | null>(null);
   /** Owns the page cache, cancellation and the page<->row arithmetic. */
   const sessionRef = useRef<ParquetSession | null>(null);
+  /** Worker-backed row decoder for the open file; falls back to the main thread on failure. */
+  const rowsReaderRef = useRef<ParquetRowsReader | null>(null);
   const { siderWidth, setSiderWidth, beginResize, moveResize, endResize } = useParquetSiderResize();
   /** Detail panel height fraction (of 100vh) and media-pane share inside its left/right split. */
   const [detailHeight, setDetailHeight] = useState(DETAIL_HEIGHT_DEFAULT);
@@ -590,6 +592,8 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       fileInfoRef.current = null;
       sessionRef.current?.reset();
       sessionRef.current = null;
+      rowsReaderRef.current?.dispose();
+      rowsReaderRef.current = null;
       resetPage();
       setInspected(null);
       selectCell(null);
@@ -667,11 +671,12 @@ function ParquetViewer({ dark }: { dark: boolean }) {
         // is a screenful, and this document has not been measured — so remember the row and let
         // the measuring effect turn it into a page. The new key is the per-file UI state; the
         // old path-keyed row is read once so an existing session's position is not lost.
+        const rowsReader = createParquetRowsReader(info);
+        rowsReaderRef.current = rowsReader;
         const session = new ParquetSession(
           {
             rowCount: info.rowCount,
-            readRows: (start, end) =>
-              readParquetRows(info.file, info.metadata, start, end, { utf8: false }),
+            readRows: (start, end) => rowsReader.readRows(start, end),
           },
           // Not measured yet: the measuring effect fits the session to the viewport. Reading the
           // view's `pageSize` here would put it in this callback's dependencies, and the `open`
@@ -692,6 +697,14 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       }
     },
     [clearPin, resetPage, resetSearch, selectCell, setActiveColumn, setSiderWidth],
+  );
+
+  useEffect(
+    () => () => {
+      rowsReaderRef.current?.dispose();
+      rowsReaderRef.current = null;
+    },
+    [],
   );
 
   // Resize observer: measure the table body and update page size

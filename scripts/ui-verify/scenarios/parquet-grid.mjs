@@ -1655,4 +1655,17 @@ export default [
       return `mark ${state.markBackground} on ${state.markColor}, column header/body and row accent all present`;
     },
   },
+  {
+    name: "parquet-worker-decode",
+    async run({ page, base }) {
+      await openParquet(page, base, "?mixed=1");
+      const workers = page.workers().map((worker) => worker.url());
+      const decodeWorker = workers.find((url) => url.includes("parquetWorker"));
+      expect(
+        !!decodeWorker,
+        `row decoding did not start a parquet worker; page workers: ${workers.join(", ") || "none"}`,
+      );
+      return `row decoding runs in ${decodeWorker}`;
+    },
+  },
 ];
