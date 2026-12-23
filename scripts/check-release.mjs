@@ -87,9 +87,19 @@ if (!icon) {
   fail(`icon "${icon}" is narrower than 128px`);
 }
 
-// `vscode.l10n` resolves `l10n/bundle.l10n*.json` from the packaged extension.
-if (!existsExact("l10n/bundle.l10n.json")) fail("l10n/bundle.l10n.json is missing");
-if (manifest.l10n !== "./l10n") fail('package.json "l10n" must point at "./l10n"');
+// The host-side l10n shell was removed: host dialogs are English-only and the webview has its
+// own translated catalogs. A reintroduced `l10n` folder/field would be an empty promise again.
+if (manifest.l10n !== undefined || existsExact("l10n")) {
+  fail(
+    "the host l10n shell was removed; host dialogs are English-only and must not ship l10n/ again",
+  );
+}
+
+// Publishing is only the OIDC workflow. A manifest `publish` script would be a second path
+// that could skip the release preflight and use the old dual-registry ordering.
+if (Object.prototype.hasOwnProperty.call(manifest.scripts ?? {}, "publish")) {
+  fail('package.json must not have a "publish" script; publish only through release.yml OIDC');
+}
 
 const workflow = read(join(".github", "workflows", "release.yml"));
 // Comments are stripped first: the file explains the PAT retirement at length, and matching
@@ -102,6 +112,7 @@ for (const [needle, why] of [
   ["id-token: write", "without it no OIDC token can be requested and both publishes fail"],
   ["--oidc", "vsce must publish with OIDC, not a PAT"],
   ["--trusted-publishing", "ovsx must publish with trusted publishing, not a PAT"],
+  ["test:smoke:min", "the release gate must re-run the minimum supported VS Code smoke"],
 ]) {
   if (!workflowCode.includes(needle))
     fail(`.github/workflows/release.yml is missing "${needle}": ${why}`);

@@ -9,36 +9,24 @@ interface ViewOption {
   fileName?: string;
 }
 
-/**
- * Supplies the icon theme config that is merged into every webview's config. The host
- * (`extension.ts`) passes the concrete service in, so `common` does not import `service`.
- */
-export interface WebviewConfigSource {
-  getWebviewConfig(context: vscode.ExtensionContext, webview: vscode.Webview): object;
-}
-
 export class ReactApp {
   private static context: vscode.ExtensionContext;
-  private static icons: WebviewConfigSource;
   private static webviewUri: vscode.Uri;
   public static IS_DEV = false;
 
-  public static init(context: vscode.ExtensionContext, icons: WebviewConfigSource) {
+  public static init(context: vscode.ExtensionContext) {
     this.context = context;
-    this.icons = icons;
     this.webviewUri = extensionResource(context, "out", "webview");
     this.IS_DEV = context.extensionMode == vscode.ExtensionMode.Development;
   }
 
   public static async view(webview: vscode.Webview, option: ViewOption) {
     const html = await this.readContent();
-    const iconConfig = this.icons.getWebviewConfig(this.context, webview);
 
     webview.html = applyWebviewConfig(
       this.buildPath(html, webview).replace(`{{csp}}`, buildWebviewCsp(webview.cspSource)),
       {
         ...option,
-        ...iconConfig,
         language: vscode.env.language,
         config: vscode.workspace.getConfiguration("vscode-office"),
       },

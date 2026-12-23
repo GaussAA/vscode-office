@@ -1,6 +1,0 @@
-{
-  "ext.common.yes": "ДА",
-  "ext.common.no": "НЕТ",
-  "ext.git.unableToFindGit": "Git не найден. Установите Git или укажите \"git.path\" в настройках VS Code.",
-  "ext.git.notInRepo": "Файл не находится в репозитории Git текущей рабочей области."
-}

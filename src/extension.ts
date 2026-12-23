@@ -7,19 +7,13 @@ import { activateJsonPreview } from "./provider/jsonPreview";
 import { activateCompare } from "./provider/comparePanel";
 import { FileUtil } from "./common/fileUtil";
 import { ReactApp } from "./common/reactApp";
-import { activateYaml } from "./provider/yaml";
-import { activateXml } from "./provider/xml";
-import { IconService } from "./service/icon/iconService";
 import { clearDataViewerCaches } from "./service/dataViewerCacheClear";
 
 export async function activate(context: vscode.ExtensionContext) {
   await Global.init(context);
-  await IconService.getInstance().init(context);
-  activateYaml(context);
-  activateXml(context);
   const viewOption = customEditorOptions;
   FileUtil.init(context);
-  ReactApp.init(context, IconService.getInstance());
+  ReactApp.init(context);
   activateJsonPreview(context);
   activateCompare(context);
   const viewerInstance = new OfficeViewerProvider(context);

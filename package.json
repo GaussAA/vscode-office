@@ -1,7 +1,7 @@
 {
   "name": "office-viewer-plus",
   "displayName": "Data File Viewer (Parquet, JSONL)",
-  "description": "Fork of Office Viewer narrowed to what its maintainer actually opens: parquet with ZSTD support, and a JSONL tree viewer with a large-JSON array inspector.",
+  "description": "Read-only Parquet and JSONL viewers with lossless numbers, exact footer comparison, whole-file Find in data, and a command-opened JSON inspector.",
   "version": "7.5.0",
   "publisher": "GaussAA",
   "license": "MIT",
@@ -33,16 +33,7 @@
   ],
   "main": "./out/extension.js",
   "type": "module",
-  "l10n": "./l10n",
   "contributes": {
-    "iconThemes": [
-      {
-        "id": "office-material-icon-theme",
-        "label": "Material Icon Theme (Office Viewer)",
-        "path": "./theme/material-icons.json",
-        "_watch": true
-      }
-    ],
     "commands": [
       {
         "command": "GaussAA.office.previewJson",
@@ -107,7 +98,6 @@
     "dev": "vite --mode=development",
     "build": "vite build --mode=production",
     "package": "vsce package --no-dependencies",
-    "publish": "vsce publish --no-dependencies && ovsx publish --no-dependencies",
     "lint": "oxlint --type-aware src test --deny-warnings",
     "lint:fix": "oxlint src --fix",
     "typecheck": "node scripts/typecheck.mjs",
@@ -165,9 +155,7 @@
     "hyparquet-compressors": "^1.1.2",
     "marked": "^18.4.2",
     "react": "^19.2.7",
-    "react-dom": "^19.2.7",
-    "xml-formatter": "^3.7.0",
-    "yaml": "^2.9.0"
+    "react-dom": "^19.2.7"
   },
   "forkedFrom": "cweijan.vscode-office@4.2.2",
   "packageManager": "pnpm@12.16.1"

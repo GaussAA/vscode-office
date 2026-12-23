@@ -8,8 +8,6 @@ export interface WebviewConfigs {
   route?: string;
   language?: string;
   fileName?: string;
-  iconBaseUrl?: string;
-  maps?: Record<string, string>;
   config?: Record<string, unknown>;
 }
 

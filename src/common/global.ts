@@ -3,23 +3,6 @@ import { ExtensionContext } from "vscode";
 
 const prefix = "vscode-office";
 
-export function language() {
-  return vscode.env.language;
-}
-
-/**
- * Extension-host message lookup. Backed by `vscode.l10n`, which reads
- * `l10n/bundle.l10n.<locale>.json` (see `"l10n"` in package.json) and falls back to the key
- * itself. It replaced a hand-rolled loader that read `package.nls.*.json` at runtime — files
- * that share a name with VS Code's manifest-localization convention but were never used for
- * it, since no `%key%` appears in package.json.
- *
- * The webview has its own i18n (`src/react/i18n`): `vscode.l10n` only covers the host.
- */
-export function i18n(key: string, ...args: string[]) {
-  return vscode.l10n.t(key, ...args);
-}
-
 export class Global {
   public static context: ExtensionContext;
 

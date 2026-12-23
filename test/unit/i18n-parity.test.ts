@@ -167,3 +167,17 @@ test("placeholders survive translation", () => {
   }
   assert.deepEqual(problems, []);
 });
+
+test("i18n guard: the English catalog and real $t call sites stay non-empty", () => {
+  // An equality check over two empty sets, or over a handful of leftovers, would stay green
+  // while every locale was gone. Put a floor on both sides, well below today's counts.
+  const english = flat.en;
+  const files = walk("src/react", [".ts", ".tsx"]);
+  const used = new Set<string>();
+  for (const file of files) {
+    const text = readFileSync(join(root, file), "utf8");
+    for (const match of text.matchAll(/\$t\(\s*['"]([^'"]+)['"]/g)) used.add(match[1]);
+  }
+  assert.ok(english.size > 250, `English catalog has only ${english.size} messages`);
+  assert.ok(used.size > 120, `only ${used.size} $t call sites were found`);
+});

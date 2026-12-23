@@ -1,6 +1,0 @@
-{
-  "ext.common.yes": "OUI",
-  "ext.common.no": "NON",
-  "ext.git.unableToFindGit": "Git introuvable. Installez Git ou définissez \"git.path\" dans les paramètres VS Code.",
-  "ext.git.notInRepo": "Le fichier ne se trouve pas dans un dépôt Git de l'espace de travail actuel."
-}
