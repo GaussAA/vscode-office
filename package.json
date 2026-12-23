@@ -2,7 +2,7 @@
   "name": "office-viewer-plus",
   "displayName": "Data File Viewer (Parquet, JSONL)",
   "description": "Read-only Parquet and JSONL viewers with lossless numbers, exact footer comparison, whole-file Find in data, and a command-opened JSON inspector.",
-  "version": "7.5.0",
+  "version": "7.6.0",
   "publisher": "GaussAA",
   "license": "MIT",
   "icon": "image/logo.png",

@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.6.0] - 2026-12-23
+
 ### Changed
 
 - **Find in data replaces the three search/filter entry points.** Parquet has one query entry with
