@@ -4,6 +4,11 @@ status: accepted
 
 # 平台下限抬到 1.125（宿主 Node 24），并让闸门检查依赖的 `engines`
 
+> **2026-12-23 重审（[ADR-0051](./0051-stage2-boundary-and-platform-floor.md)）**：本 ADR 的
+> 直接依据 `puppeteer-core`/`file-type` 已不再是运行时依赖，旧论证失效。下限 **仍保留
+> `^1.125.0`**，但理由改为“唯一被执行且与 `@types/vscode` 一致的实测基线”；当前运行时依赖的
+> Node 要求（最高 `marked >=20`）本身也允许 1.100。详见 ADR-0051。
+
 [ADR-0003](0003-platform-baseline.md) 把三件套焊成一条不等式，但它只比较**版本号**。于是它放过了这件事：`puppeteer-core@25.16.0` 自己声明 `engines.node >= 22.12.0`，而我们声称支持的是 `^1.100.0` —— Electron 34，宿主 **Node 20.18.1**。这个依赖是运行时依赖：它被 `external` 保留、打进 `out/node_modules`、由 Markdown 导出 PDF 那条路加载。所以在**我们书面承诺支持的宿主上**，那条功能跑在一个依赖明确拒绝的运行时上。同一堵墙挡住了 `file-type@22`（`engines: node >= 22`），那是 #23 里唯一没升的依赖。
 
 决策：`engines.vscode` 从 `^1.100.0` 抬到 `^1.125.0`（Electron 42 → Node 24.15），`@types/node` 跟到 `^24`，`tsconfig` 的 `target` / `lib` 提到 ES2024，`.vscode-test.mjs` 的 `smoke-min` 跟到 `1.125.0`。同时把 `check-baseline.mjs` 从「比版本号」扩成「**求交**」：扫运行时 `dependencies` 各自的 `engines.node`，与宿主 Node 取交，空集就让 `pnpm check` 失败。

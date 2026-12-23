@@ -4,6 +4,9 @@ status: accepted
 
 # 范围收窄：只保留三个真正会用的格式
 
+> **2026-12-23 更新**：本 ADR 当时“没有删除”的 YAML/XML 语言服务与图标主题，已按
+> [ADR-0051](./0051-stage2-boundary-and-platform-floor.md) 在 Stage 2 删除；历史正文保留。
+
 6.0.0 之前，这个扩展继承了一整套「什么都能看」的格式清单：Word、PowerPoint、PDF、ePub、
 字体、图片、PSD、ICNS、XMind、HTML、Java `.class`、压缩包。维护者实际打开过的只有三种：
 表格（`.xls/.xlsx/.xlsm/.csv/.tsv/.ods`）、parquet、JSONL。

@@ -1,11 +1,52 @@
 # Changelog
 
-All notable changes to the "vscode-office" extension will be documented in this file.
+All notable changes to **Data File Viewer (Parquet, JSONL)** (`GaussAA.office-viewer-plus`)
+will be documented in this file. Older entries keep the name the product used at that time.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Changed
+
+- **Find in data replaces the three search/filter entry points.** Parquet has one query entry with
+  visible all/current/visible column scope and an explicit `Only matching rows` switch (always
+  whole-file); column-value rules are on-demand `Filter rules` with the five operators and AND,
+  driven by the same host scan. Page-local filtering, the page/file scope switch and their
+  `Showing N of M rows on this page` copy are gone. Query, switch and rules are transient, old
+  persisted `rowFilters` are ignored rather than migrated, and a row/search jump that conflicts
+  with hiding rules clears them with a visible message instead of silently.
+- **Only selected works from the keyboard.** The schema list is a multiselect listbox: Space
+  toggles a picked field, Shift+Space extends from the anchor, and arrow keys move the active
+  column (`aria-selected` is the picked set, `aria-current` is active). Grid arrow/Enter/Copy
+  only visit rendered columns; hiding the cursor column parks it on a visible one.
+- **Readable evidence.** Compare drops the repeated state column in favour of group headings,
+  wraps long names/types/ranges, gives each cell its full text and each row a complete-TSV copy
+  button; footer-only comparison remains exact. The collapsed value bar now has a visible
+  `Show full value` action; profile headers use readable type and wrap ranges; a named
+  `Column profile (i)` button opens the profile for the active/focused field. Expand-all uses a
+  context-aware modal; German bottom actions wrap at narrow widths.
+- **Release and docs gates.** Release re-runs the minimum supported VS Code smoke; the local
+  dual-registry `publish` script is removed in favour of OIDC-only workflow publishing. The host
+  l10n shell, YAML/XML language services (including XML formatting) and the Material icon theme
+  contribution are removed; host dialogs are explicitly English-only. The platform floor stays
+  at `^1.125.0` with a fresh dependency/API audit (ADR-0051). Fake-host profile and search data
+  now derive from the fixture, and `docs/screenshots` were refreshed from the final build.
+
+### Fixed
+
+- **Lossless JSON numbers** survive JSONL/JSON documents, parquet JSON strings and JSON-annotated
+  columns through formatting, trees, search and Copy (including integers above 2^53, exponent
+  extremes, `-0` and preserved lexemes such as `1.2300`).
+- **Parquet reload and async races** no longer show worker-disposed errors: same-document changes
+  debounce, cancel older opens, preserve the logical row, applicable filters and query text, and
+  guard late scan/read replies. File fingerprints include ctime; cache clearing is isolated per
+  session.
+- **Compare reads footer statistics exactly.** A 0.1pp tolerance and lossy `0% → 0%` displays are
+  gone; missing statistics on either side are `cannot compare`, and null counts/ratios and ranges
+  are compared item by item. Byte-array decoding, nested `NaN`/`Infinity`/`-0` and MAP
+  `__proto__` keys are consistent across surfaces.
 
 ## [7.5.0] - 2026-12-20
 

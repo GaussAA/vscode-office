@@ -85,9 +85,9 @@ original authors.
 
 ### Copies
 
-| Path                                            | Project                                                                                     | License | Upstream                                            |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------- |
-| `icons/` (8 SVGs) + `theme/material-icons.json` | Derived from `vscode-material-icon-theme`, reduced to the file formats this extension opens | MIT     | https://github.com/PKief/vscode-material-icon-theme |
+None remain. The derived Material icon theme subset (`icons/` + `theme/material-icons.json`)
+was removed with the YAML/XML language services and host l10n shell in Stage 2
+([ADR-0051](docs/adr/0051-stage2-boundary-and-platform-floor.md)).
 
 ### Forks
 

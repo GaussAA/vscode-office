@@ -13,9 +13,11 @@ Hugging Face 数据集导出的 parquet（ZSTD 压缩、带 list 与 JSON 字符
 API/导出产出的 10–100 MB、minified 的 `.json` 顶层数组。他要回答的问题很具体：这份文件有哪些列、某个值到底
 是什么类型、某个字符串在哪一行、文件有多大。做这件事时他不想写脚本，也不想离开编辑器。
 
-**次要用户：少量外部 VS Code 用户**（interview 确认）。他们的入口是 GitHub（issue、Release 里的 VSIX），
-不是扩展市场。因此：手感按行家调，但**关键交互、空状态与错误文案必须能被第一次用的人看懂**；README 与
-Release 说明保持对外可读。
+**外部读者（非目标用户）**：2026-12-22 的 grill 把产品收口为「个人精密仪器」：不再以 Marketplace
+增长、安装量、兼容更老宿主或被假想的外部用户为目标；外部支持不进入验收承诺。README 与 Release
+说明仍可让偶然路过的读者看懂，但只为维护者的主路径负责。历史版本曾把少量外部 VS Code 用户列为次要
+受众、要求文案兼顾首次使用者；该方向已被 [ADR-0050](./docs/adr/0050-personal-precision-instrument.md)
+取代。
 
 ## Product Purpose
 
@@ -51,8 +53,9 @@ minified 顶层数组。
   DOM 断言 + 截图 + 交互帧间隔、大文件字节数与耗时预算。四层各管一件事，互不替代。
 - **发版节奏**：积累若干改进后**一次性发布**，不为单个改动单独发版；发布物是 GitHub Release 上的 VSIX，
   tag 与打包版本号由 `check:release` 对齐。
-- **语言**：界面文案英文，宿主侧字符串走 `l10n`（现有 9 个语言 bundle）；README 有英 / 简中 / 繁中三份；
-  仓库内部文档（ADR、GLOSSARY、AGENTS）是中文。
+- **语言**：webview 界面文案有英文与九个语言包；**宿主侧弹窗一律英文**，不随 VS Code 语言切换，也不再
+  随包提供没有实际调用的 `l10n` 空壳。README 有英 / 简中 / 繁中三份；仓库内部文档（ADR、
+  GLOSSARY、AGENTS）是中文。
 
 ## Capabilities and Constraints
 
@@ -61,9 +64,9 @@ minified 顶层数组。
 - parquet：SNAPPY/GZIP/BROTLI/ZSTD/LZ4 全解；一次一页；2 字节探针决定 ranged 还是整份读取；按行号跳转；
   类型感知单元格（数字右对齐、时间戳按主题着色、`BYTE_ARRAY` 显十六进制、空值显示 `NULL`）；列表与 JSON
   字符串按 token 着色；整值是 `http(s)` 的单元格是链接；点 schema 字段横向跳到该列；schema 侧栏按列给出
-  空值率（读 row-group statistics，不解码列；未写统计、部分行组、嵌套列三种状态各自明说），点开字段行
-  （或按 `i`）看该列的 top-N 与基数——扫描只解这一列、默认前 20 万行，并标明覆盖范围。这两层都由宿主侧
-  接缝回答（ADR-0020）。
+  空值率（读 row-group statistics，不解码列；未写统计、部分行组、嵌套列三种状态各自明说）。侧栏有
+  具名的 `Column profile (i)` 按钮，点它或按字段上的 `i`/点徽标可看该列的 top-N 与基数——扫描只解
+  这一列、默认前 20 万行，并标明覆盖范围。这两层都由宿主侧接缝回答（ADR-0020）。
 - parquet 值检查：选中值在文档流内的详情面板读全文（普通值 Formatted/Raw，含媒体值左右分栏，窄窗切
   Media/Text 标签；高度与分栏比例按文件记住）；原始二进制媒体按魔数识别为视频/音频/图片，卡片按需
   创建 Blob、不自动播放，另存为以 1 MB 分块写回（单值上限 256 MB）；Markdown 字符串按内容识别，
@@ -72,10 +75,13 @@ minified 顶层数组。
 - parquet 行解码在专用 Web Worker 中执行，主线程保留 Range 缓存与字节计数；Worker 不可用或失败时
   自动回退主线程。超过 4,000,000 字符的字符串由 worker 拆成 1,000,000 字符分块回传，主线程用
   占位符显示有界预览，只有显式 Copy 才拼接完整文本（ADR-0039、ADR-0045）。
-- parquet 筛选：列头漏斗或 filter bar 按列匹配（contains / equals / not contains / empty /
-  not empty），多列 AND。默认只作用于当前已加载页；切到**全文件**后由宿主扫描被筛选列，按包含
-  命中的原始页分页，结果行携带原始文件行号，命中行号最多 50,000 个；条件按文件记住，搜索/行号
-  跳转清筛选（ADR-0040、ADR-0044）。
+- parquet Find in data：一个查询框加可见的列范围（全部 / 当前列 / 可见列）在整个文件中查找、高亮并
+  导航命中；显式 `Only matching rows` 只显示命中行（一律全文件；页只是导航窗口，不再有页内筛选或
+  「本页 / 全文件」范围切换）。按列值操作符筛选时，用顶栏 `Filter rules` 或列头漏斗展开按需规则面板
+  （contains / equals / notContains / empty / notEmpty，多列 AND），仍走同一宿主全文件扫描与原始
+  页导航，最多 50,000 个命中行号。查询、开关与规则都是临时状态：重开、打开另一文档或 Clear cache
+  回到完整文件；旧持久化 `rowFilters` 忽略不迁移，并在下次保存时消失。行号 / 搜索跳转若与隐藏行的
+  规则冲突，会清除规则、关闭 Only matching rows 并给出可见消息，不再静默清筛选（ADR-0049）。
 - 两套值面板共享 Markdown 内容识别与渲染：parquet 详情面板和 JSONL/JSON 值面板用同一套前缀检测、
   marked + DOMPurify 净化、http(s) 外链与远程图片改写、100,000 字符预算；JSONL/JSON 的 Markdown
   字符串可切 Markdown/Raw，错误行与普通文本保持原路径（ADR-0041）。
@@ -94,9 +100,11 @@ minified 顶层数组。
   `data:image/...;base64,...` 叶子可在值面板里切 Image/Raw，只解码当前叶子，并可另存为原始图片
   （与 parquet 媒体共用 1 MB 分块协议，ADR-0037）。
 - 全文件搜索：parquet 1M 行约 1.3 s、JSONL 20 万行 0.3–0.5 s，都是被性能闸门守住的不变量。
-- 对比：命令式（Comparison preview，ADR-0021）打开两个 parquet，一张表按列给左右两侧的空值率、区间与
-  差异，分组为新增/消失/类型变化/变化/无法比较/相同；只读两边 footer、不解码任何一列；行数差是结论而
-  不是错误；带「只看有变化的列」开关。
+- 对比：命令式（Comparison preview，ADR-0021）打开两个 parquet，一张表只比较 footer 的四组读数
+  （列名与类型、空值计数/比例、区间），分组为新增/消失/类型变化/变化/无法比较/相同；状态只在分组
+  标题出现，不重复占列。只读两边 footer、不解码任何一列、不比较行数据；行数差是结论而不是错误。null
+  计数与比例、区间都逐项精确比较（无容差），任一侧缺统计就是无法比较；差值显示精确计数与按实际精度
+  给出的百分比。长列名、类型与 `min … max → min … max` 可换行，每格有全文，每行可复制完整 TSV。
 
 **命令式只读检查器（不进入 Viewer 格式集合）**
 
@@ -116,6 +124,8 @@ minified 顶层数组。
   7.0.0 删掉表格是反向操作，不构成「新增格式」的判据。JSON 只作为命令式只读检查器存在：不写
   `contributes.customEditors`、不注册 `.json`、不改 `.json` 的默认编辑器、不编辑、不校验 schema、
   不支持 JSONC。
+- **不占别人的编辑器功能**：包内不再注册 YAML 语言服务、XML 格式化或图标主题；这些交还 VS Code
+  与既有扩展。扩展只提供两个只读 Viewer 与只读 JSON 检查器。
 - **交互与无障碍（ADR-0023）**：parquet 的翻页/搜索/选中 live region 与键盘路径已落地，动效令牌覆盖
   JSONL/JSON；没有成文的 WCAG 等级目标，也没有做过真实读屏验证。
 - **身份独立、可与上游共存**：`GaussAA.office-viewer-plus`，不覆盖 `cweijan.vscode-office`；上游是只读
@@ -149,7 +159,7 @@ minified 顶层数组。
 - `scripts/ui-verify/` —— 无头浏览器场景与 fixture（含构造的 parquet/JSONL 文件）；断言 DOM 与交互帧间隔。
 - `scripts/perf/` —— 字节数与耗时预算；大文件缓存在本地。
 - `test/unit/`、`test/smoke/` —— 纯逻辑与真实宿主两层。
-- `docs/adr/0001`–`0047`、`GLOSSARY.md`、`CHANGELOG.md` —— 决策、术语与逐版说明。
+- `docs/adr/0001`–`0051`、`GLOSSARY.md`、`CHANGELOG.md` —— 决策、术语与逐版说明。
 - **没有的**（未来工作不得编造）：用户评价、安装量、Marketplace 评分、外部基准对比、用户研究、付费/商业
   承诺；以及未经闸门与截图验证的能力（本文件只记录证据在手的东西）。
 
@@ -168,6 +178,9 @@ minified 顶层数组。
 ## Accessibility & Inclusion
 
 - **关键路径必须全键盘可达**（interview 确认的硬要求）：新增交互必须同时给出键盘路径与可见焦点。现有实现：
+  parquet 的 Schema 列表是多选 listbox：`Space` 切换 picked、`Shift+Space` 从锚点扩展、方向键移动 active，
+  隐藏列不会进入键盘光标；`Column profile (i)` 是具名的可聚焦按钮，值面板收起态有可见的
+  `Show full value` 按钮；Compare 每行的复制按钮可 Tab 到达。
   JSONL 的 `←`/`→` 展开与收起、`Space` 切换、`Enter` 打开或收起值面板、`Ctrl+C` 复制值、
   `Ctrl+Shift+C` 复制路径、`Esc` 收起值面板；链接单元格 `Enter`/`Space` 打开，按钮式列表项带
   `aria-pressed` 与 `:focus-visible`。JSON 预览复用同一组键：记录列表 `↑`/`↓` 选择、`Enter` 打开记录、

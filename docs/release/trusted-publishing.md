@@ -1,8 +1,8 @@
 # 发布链路：受信发布配置清单
 
-面向**只能由人完成**的步骤。仓库侧能自动检查的部分（图标、版本号格式、`l10n` 目录、工作流里的
-OIDC 标志、tag 与 `package.json` 是否一致）已经做成 `pnpm check:release`，CI 在打 tag 后、打包前
-会跑一遍。这里只写浏览器里点出来的东西。
+面向**只能由人完成**的步骤。仓库侧能自动检查的部分（图标、版本号格式、没有 `l10n`/`publish`
+后门、工作流里的 OIDC 与最低宿主 smoke、tag 与 `package.json` 是否一致）已经做成
+`pnpm check:release`，CI 在打 tag 后、打包前会跑一遍。这里只写浏览器里点出来的东西。
 
 截止压力：**Azure DevOps 全局 PAT 于 2026-12-01 退役**。之后靠 PAT 发布的路子整体消失。
 
@@ -129,8 +129,9 @@ git push origin v4.4.2
 
 ### C3. 看两条发布步骤
 
-`Release` 工作流会依次：跑 `check:full` → `check:release` → 打包 → 传 artifact →
-Marketplace（`vsce publish --oidc`）→ Open VSX（`ovsx publish --trusted-publishing`）。
+`Release` 工作流会依次：跑 `check:full` → `test:smoke:min`（最低支持 VS Code）→
+`check:release` → 打包 → 传 artifact → Marketplace（`vsce publish --oidc`）→ Open VSX
+（`ovsx publish --trusted-publishing`）。
 
 **验证**（两个都要）：
 
@@ -167,8 +168,9 @@ curl -s https://open-vsx.org/api/GaussAA/office-viewer-plus | head -c 200
 | tag 与 `version` 一致                                                         | `check:release` |
 | `README` / `LICENSE` / `CHANGELOG` 存在、`license` 字段存在                   | `check:release` |
 | `CHANGELOG.md` 里有与 `version` 对应的、带日期的 `## [x.y.z] - YYYY-MM-DD` 段 | `check:release` |
-| `l10n` 目录与 `package.json.l10n`                                             | `check:release` |
+| 没有 `l10n` 宿主空壳，也没有 `package.json.scripts.publish` 本地后门          | `check:release` |
 | 工作流有 `id-token: write`、`--oidc`、`--trusted-publishing`，且不引用 PAT    | `check:release` |
+| 工作流重跑 `test:smoke:min`，不只依赖 main 的历史结果                         | `check:release` |
 | **Marketplace 受信策略存在且字段匹配**                                        | 人（A2）        |
 | **Open VSX 命名空间存在、已主张所有权**                                       | 人（B1）        |
 | **Open VSX 受信发布者已注册**                                                 | 人（B2）        |

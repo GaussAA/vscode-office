@@ -1,5 +1,8 @@
 # ADR-0029 收窄到两个 viewer：表格预览整体删除
 
+> **2026-12-23 更新**：第 4 条当时顺带保留的 YAML/XML 语言服务与 Material 图标主题已按
+> [ADR-0051](./0051-stage2-boundary-and-platform-floor.md) 删除；JSON 检查器保留。历史正文保留。
+
 - 状态：已接受（2026-11-23，设计；实现已落地，见「实施记录」）
 - 日期：2026-11-23
 - 取代：[ADR-0015](./0015-narrow-to-three-viewers.md) 的「三种格式」范围；[ADR-0016](./0016-preview-size-guard.md)、

@@ -4,6 +4,10 @@ status: accepted
 
 # 功能边界：只留下这个 fork 真正要负责的东西
 
+> **2026-12-23 更新（[ADR-0051](./0051-stage2-boundary-and-platform-floor.md)）**：当时保留的
+> YAML/XML 语言服务与 Material 图标主题已在 Stage 2 删除；删除理由、宿主 l10n 去留与平台下限
+> 重审见 ADR-0051。
+
 继承来的代码里有三块东西，性质各不相同，但都是「我们在替别人维护一份更差的拷贝」或者「我们继承了一个没人管的面」：
 
 **1. `.http` REST client（`src/provider/http/`，49 文件 / 4,072 行）** 分叉自 [`Huachao/vscode-restclient`](https://github.com/Huachao/vscode-restclient) —— 同一套 `$timestamp` / `$processEnv` 变量词汇、同一个 `rest-client-response` scheme、同样的 `providers/` + `controllers/` 布局。而那个上游**仍在活跃维护**。它带着一整条贡献链：1 个语言定义、1 份 42 KB 语法、1 份 snippet、2 个命令、4 处菜单、`ctrl+enter` 键位、`activationEvents: onLanguage:http`，以及 `contributes.configuration` 里 **9 个**「HTTP Client」设置项。

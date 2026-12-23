@@ -25,6 +25,16 @@ run unchanged. Parquet fixtures are served with `Range` support and every reques
 counted in `/stats` — that counter is how lazy loading and the next-page prefetch are
 asserted (`0` new range reads when paging forward).
 
+Data answers are projections of the fixture, not column-indexed constants. Parquet profile,
+column scan and empty-share responses call the real `readParquetProfile` /
+`scanParquetColumn` / `scanEmptyShares`; scan counts equal real occurrences and
+missing/partial/null/empty states come from the actual metadata or values. Search and filter
+rows/counts/cursors are computed from the fixture too, with protocol error shapes matching the
+host. `stats.parquet` is a real 300-row/two-row-group fixture with missing and partial
+statistics; `mixed` is the all-available baseline. `test/unit/ui-harness-parquet-host.test.ts`
+guards the adapters. The fake host still does not send progress events; real-host smoke covers
+the end-to-end path.
+
 ## Commands
 
 ```bash
@@ -49,9 +59,11 @@ merges results in declaration order and writes `.ui-verify/last-run.json` once. 
 and one-scenario runs automatically clamp to the number of selected scenarios, and `--headed`
 defaults to one worker unless `--workers` is explicit. Fixtures are generated once by the
 parent before workers start. There are no automatic retries: a failure stays red and reports
-its full scenario name and detail. On this repo's 111-scenario suite, 4 local workers took
+its full scenario name and detail. On this repo's 129-scenario suite, 4 local workers took
 ~50s wall time versus ~2+ minutes serial; the Release job runs the same default inside one
-ubuntu runner (4 vCPU).
+ubuntu runner (4 vCPU). Frame-gap scenarios are sensitive to other browser work on a loaded
+machine; a run that fails only those timing ceilings can be rechecked with `--workers=2`,
+never by loosening the ceiling or adding retries.
 
 `UI_VERIFY_CPU=8` throttles each worker's browser for reproducing CI-only timing flakes.
 

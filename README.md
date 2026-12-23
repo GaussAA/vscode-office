@@ -59,18 +59,22 @@ Reading is lazy and stays usable on big files:
   about to scroll out of view it pins to that edge, with a pin marker and a shadow; scroll it
   back and it returns to the flow. Cell clicks tint but never pin.
 - **Select columns, then show only those.** Ctrl/Cmd-click adds columns, Shift-click selects a
-  range, and the sidebar's “only selected” switch narrows the table without touching column
-  widths. Clicking a hidden field brings it back. The checked set persists per file.
+  range, or focus a field and use Space / Shift+Space on the multi-select schema list. The
+  sidebar's “only selected” switch narrows the table without touching column widths. Clicking
+  a hidden field brings it back, and the keyboard cursor never lands on a hidden column. The
+  checked set persists per file.
 - **A column profile in the sidebar.** Each field reports its share of null rows, read from the
   file's row-group statistics — footer metadata, never a column decode. A file written without
   statistics says so instead of showing `0%`, a partial answer is labelled partial, and a nested
-  column is left unprofiled because leaf statistics do not describe a row. Click the badge (or
-  press `i` on the focused field) for that column's top values and counts: the scan decodes only
+  column is left unprofiled because leaf statistics do not describe a row. A visible **Column
+  profile (i)** button in the schema rail opens the profile for the active or focused field (or
+  press `i` on that field, or click its badge) for top values and counts: the scan decodes only
   that column, stops after 200,000 rows, and the panel says how much it covered.
 - **A value panel that opens into the row.** Click a cell or the bottom bar to read the full value
-  in an in-flow, resizable panel. Ordinary values get Formatted/Raw text; media values get a
-  media pane beside the text, and narrow windows switch to Media/Text tabs. Copy still receives
-  the full value, generated only when you ask for it.
+  in an in-flow, resizable panel. The collapsed bar keeps a visible **Show full value** action.
+  Ordinary values get Formatted/Raw text; media values get a media pane beside the text, and
+  narrow windows switch to Media/Text tabs. Copy still receives the full value, generated only
+  when you ask for it.
 - **Embedded media in parquet values.** Raw binary leaves recognised by magic bytes — MP4/WebM,
   WAV/MP3/OGG/FLAC/M4A, PNG/JPEG/GIF/WebP/BMP — become media cards only when the value is
   selected. Playback and image decoding are lazy and never autoplay; **Save as…** writes the
@@ -84,19 +88,23 @@ Reading is lazy and stays usable on big files:
   thread; the worker decodes row chunks off the UI thread. If the worker cannot start, the
   viewer falls back to main-thread decoding. Strings above 4,000,000 characters are streamed
   back as 1,000,000-character chunks with a bounded preview; Copy joins the full rope on demand.
-- **Page and whole-file filters.** Use a column header funnel or the filter bar to add case-insensitive
-  column-value filters (`contains`, `equals`, `not contains`, `empty`, `not empty`) to the loaded
-  page; multiple columns AND. The footer still describes file rows and the filter bar says how
-  many of this page's rows remain. Switch the scope to **Whole file** to have the host scan every
-  row and page through original pages that contain matches. Filters persist per file; search and
-  row jumps clear them.
+- **Find in data.** One query searches the whole file, with all / current / visible columns chosen
+  beside it. Toggle **Only matching rows** to keep only the rows that match the finished query;
+  the pager then steps through original file pages that contain hits. For column-value rules, open
+  the on-demand **Filter rules** builder (top bar or a column-header funnel): `contains`,
+  `equals`, `not contains`, `empty`, `not empty`, with multiple columns ANDed. Rules and the simple
+  query both run in the host; there is no page-local filter and no page/file scope switch. Query,
+  toggle and rules are transient: reopening the file, opening another document or Clear cache
+  returns the complete file. An old persisted `rowFilters` value is ignored, not migrated. If a
+  row jump or search would land on a row hidden by rules, the viewer clears those rules, turns
+  Only matching rows off and says so in a visible message; it never clears them silently.
 - **JSON values are syntax-coloured.** In the JSONL/JSON value panel, containers and
   JSON-looking strings open in a Formatted view with the same tokenizer as parquet, up to
   20,000 characters; Raw keeps the full chunked text. Large values open in Raw first.
 
 ![Parquet types](docs/screenshots/parquet-types.png)
 
-**Find in file** runs in the extension host, so a large file keeps the UI responsive. Choose
+**Find in data** runs in the extension host, so a large file keeps the UI responsive. Choose
 **all columns**, the **current column**, or the **visible columns** next to the search box; a
 139 MB / 269k-row file with a 122 MB text column takes about 0.4 s for one column instead of
 12–17 s for all of them. Hits get three layers — highlighted text, a marked row, and the matched
@@ -111,10 +119,13 @@ under a dark view. There is no separate light/dark switch.
 
 ### Comparing two parquet files
 
-Two files, one table. The command picks a left and a right file and shows each column's null
-share and range on both sides, grouped by what happened: added, removed, type changed, changed,
-cannot compare, same. It reads only each file's footer — no column is decoded and no rows are
-compared — so a pair of 377 MB files still opens instantly.
+Two files, one table. The command picks a left and a right file and shows each column's type, null
+statistics and range on both sides, grouped by what happened: added, removed, type changed,
+changed, cannot compare, same. State lives in the group heading rather than a repeated badge
+column. Long names, types and ranges wrap, every cell carries its full text, and each row copies
+as complete TSV. It reads only each file's footer — no column is decoded and no rows are compared —
+so a pair of 377 MB files still opens instantly. Null counts/ratios and ranges are compared
+exactly; a missing statistic on either side is "cannot compare", not "same".
 
 A row-count difference is a finding in the header, not an error, and a side written without
 statistics says "cannot compare" instead of pretending nothing moved.
@@ -199,15 +210,20 @@ pnpm verify:ui   # headless DOM scenarios; screenshots land in .ui-verify/shots
 pnpm verify:perf # byte/time budgets on large files
 ```
 
-CI runs all three on every push, together with `pnpm build` and `pnpm run package`. Add
-`--docs` to `verify:ui` to refresh the screenshots above.
+CI runs all three on every push, together with `pnpm build`, `pnpm run package`, and the
+real-host smoke suite on both stable and the minimum supported VS Code. The Release workflow
+re-runs both host floors on the tagged commit. Add `--docs` to `verify:ui` to refresh the
+screenshots above.
 
 ### Non-goals
 
 - Parquet stays read-only: there is no writer.
 - JSONL search matches raw text, not JSON paths.
+- Host dialogs are English-only and no VS Code `l10n` bundle is shipped. The webview UI has ten
+  locale catalogs (`en`, `zh-cn`, `zh-tw`, `ja`, `ko`, `de`, `fr`, `es`, `pt-br`, `ru`).
 - No spreadsheet or Office preview: `.xls`, `.xlsx`, `.xlsm`, `.ods`, `.csv` and `.tsv` are not
   opened by this extension (CSV/TSV fall back to VS Code's text editor).
+- Other extensions' YAML/XML services and icon themes are not replaced or bundled.
 
 ### Known gaps
 
@@ -223,8 +239,9 @@ CI runs all three on every push, together with `pnpm build` and `pnpm run packag
 - Large-string chunking covers strings above 4,000,000 characters up to nesting depth 4; the
   main-thread fallback path still copies full strings, and Copy still joins chunks in one
   synchronous action.
-- Whole-file filtering returns at most 50,000 matching row indexes and pages by original pages
-  that contain matches; a sparse match set can therefore show only a few rows per filtered page.
+- `Only matching rows` and advanced `Filter rules` return at most 50,000 matching row indexes and
+  page by original pages that contain matches; a sparse match set can therefore show only a few
+  rows per filtered page.
 - The JSONL tree is bounded: 20,000 nodes, 200 children per level, 12 levels. The tree says
   when it stopped; the value panel is how you read the rest of a value.
 - A directory window is bounded by bytes (4 MB), so a file of very large lines shows fewer
@@ -240,14 +257,6 @@ CI runs all three on every push, together with `pnpm build` and `pnpm run packag
 
 Upstream telemetry has been removed entirely.
 
-#### Other features
-
-- YAML: document outline and anchor navigation (Go to Definition for alias references)
-- XML: document formatting
-- Icon theme: 8 [Material Icon Theme](https://github.com/PKief/vscode-material-icon-theme) icons
-  for spreadsheets, parquet and JSONL files (the icons still identify those files even though
-  the spreadsheet viewer is gone)
-
 ## Development
 
 ```bash
@@ -260,11 +269,13 @@ pnpm check:full   # check + build + smoke + verify:ui + verify:perf
 
 Press `F5` in VS Code and choose **Extension** to run the local build.
 
+The Release workflow additionally runs `pnpm test:smoke:min`; publishing is OIDC-only through
+`.github/workflows/release.yml`, with no manifest `publish` script.
+
 ## Credits
 
 - Parquet: [hyparquet](https://github.com/hyparam/hyparquet) and
   [hyparquet-compressors](https://github.com/hyparam/hyparquet-compressors)
-- Material Icon theme: [PKief/vscode-material-icon-theme](https://github.com/PKief/vscode-material-icon-theme)
 
 The original project was funded by [Database Client](https://database-client.com/) (Weijan Chen),
 which is why upstream ships a floating "Supported by Database Client" bar in every viewer. This

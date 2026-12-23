@@ -16,7 +16,7 @@ pnpm check:full     # 上面全部 + build + smoke + verify:ui
 ## 一、打包
 
 ```bash
-pnpm run check:release     # 图标、版本号、tag、l10n、README/LICENSE 等前置条件
+pnpm run check:release     # 图标、版本号、tag、无 publish 后门、README/LICENSE 等前置条件
 pnpm run package           # 产出 office-viewer-plus-<version>.vsix
 ```
 

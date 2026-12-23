@@ -69,7 +69,8 @@ CI 239s → **139s**（UI 126s → 47s）。本地 111 个 UI 场景 4 workers �
 - [ ] **1. 版本号**：`package.json` 的 `version` 与将要打的 tag 一致
 - [ ] **2. CHANGELOG**：把 `[Unreleased]` 并进 `## [<version>] - YYYY-MM-DD`，并留一个空的 `[Unreleased]`
 - [ ] **3. 本地预检**：`pnpm run check:release`
-      （版本格式、CHANGELOG 小节、图标 ≥128px PNG、l10n、工作流自检；CI 会带 `--tag` 再比一次 tag 与版本）
+      （版本格式、CHANGELOG 小节、图标 ≥128px PNG、无 `publish` 后门、工作流自检；CI 会带 `--tag`
+      再比一次 tag 与版本）
 - [ ] **4. 提交并打 tag**：提交钩子已经自动跑 `pnpm check`（format/lint/baseline/typecheck/单测），不需要再单独重复。
       `bash
       git add -A && git commit -m "release: <version>"
@@ -77,13 +78,17 @@ CI 239s → **139s**（UI 126s → 47s）。本地 111 个 UI 场景 4 workers �
       `
 - [ ] **5. 推送**：`git push origin main && git push origin v<version>`
 
-workflow 自动完成：`check:full` → `check:release --tag=` → 打包 → **Marketplace（OIDC）** →
+workflow 自动完成：`check:full` → `test:smoke:min`（最低支持宿主）→ `check:release --tag=` → 打包 → **Marketplace（OIDC）** →
 **Open VSX（trusted publishing）** → 上传 VSIX 工件 → **创建 GitHub Release**（标题、正文、SHA256、附件）。
 
 **本地默认不再跑全量闸门**（`check:full`、完整 `verify:ui`、`test:smoke`、`verify:perf` 都交给 Release 再跑一遍）；
 只在改动跨了高风险区域时按需跑定向 `pnpm verify:ui --filter=<场景>`。若需要本地验收包才运行
 `pnpm build && pnpm package` 并安装 VSIX；**不必手动建 GitHub Release**（workflow 幂等创建）。
 本地 `pnpm check` 已包含在提交钩子中，不需要为了发布额外再跑。
+
+没有本地 `pnpm publish` 捷径：manifest 不提供 `publish` script，两个 registry 只由
+`.github/workflows/release.yml` 的 OIDC 步骤发布；`check:release` 与本目录的发布文档会拒绝
+重新引入绕过预检的双 registry 路径。宿主弹窗是英文且不再有 `l10n` bundle，preflight 不再要求 l10n。
 
 workflow 成功创建 GitHub Release 后即可判定发布完成；随后在后台运行
 `pnpm check:registries -- <version>`（默认每 30 秒轮询、15 分钟超时；`--once` 只查一次）确认两个市场可见。
