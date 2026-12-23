@@ -45,8 +45,10 @@ const MAX_TOKENIZE_SCAN = 1_000_000;
  * flat token list needs to distinguish `"name"` from `"alpha"`.
  */
 export function tokenizeJson(text: string, options: JsonTokenizeOptions = {}): JsonToken[] {
+  // Bare non-finite tokens come from Parquet containers: JSON has no spelling for them, but
+  // turning them into `null` would erase the distinction the value panel is meant to show.
   const tokenPattern =
-    /("(?:\\.|[^"\\])*")|([{}[\],:])|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|(true|false|null)/g;
+    /("(?:\\.|[^"\\])*")|([{}[\],:])|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|-Infinity|Infinity|NaN)|(true|false|null)/g;
   const tokens: JsonToken[] = [];
   let usedChars = 0;
   let lastEnd = 0;

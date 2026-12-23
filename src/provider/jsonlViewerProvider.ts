@@ -6,13 +6,14 @@ import { Handler } from "@/common/handler";
 import { ReactApp } from "@/common/reactApp";
 import { getExtensionResourceRoots } from "@/common/extensionResource";
 import { buildDocumentCacheId } from "@/provider/handlers/officeContent";
-import { JsonlFile } from "@/service/jsonlFile";
 import { JsonlIndexCache } from "@/service/jsonlIndexCache";
-import { JsonlSession } from "@/service/jsonlSession";
+import type { JsonlSession } from "@/service/jsonlSession";
 import { registerDataViewerCacheClearer } from "@/service/dataViewerCacheClear";
 import { openDocumentSource } from "./documentSource";
-import { createJsonlHandlers } from "./jsonlHandlers";
+import { createJsonlHandlers, type ReopenOptions } from "./jsonlHandlers";
+import { JsonlSessionLoader } from "./jsonlSessionLoader";
 import { MediaSaveHost } from "./mediaSaveHost";
+import { bindOpenExternal } from "./openExternalHandler";
 
 class JsonlDocument implements vscode.CustomDocument {
   /** Source opened but not yet indexed; consumed by the first openSession call. */
@@ -41,24 +42,27 @@ class JsonlDocument implements vscode.CustomDocument {
  */
 export class JsonlViewerProvider implements vscode.CustomReadonlyEditorProvider<JsonlDocument> {
   private readonly indexCache: JsonlIndexCache;
+  /** Owns in-flight indexing, cache-epoch checks and replacement by newer reloads. */
+  private readonly sessions: JsonlSessionLoader<JsonlDocument>;
   /** Open JSONL panels, for the unified Clear cache broadcast. */
   private readonly panels = new Set<Handler>();
   /** Shared chunked Save As host, keyed by panel handler. */
   private readonly mediaSaves = new MediaSaveHost();
   private clearPending = false;
-  /** Inflight openSession operations, to deduplicate concurrent opens of the same document. */
-  private readonly inflightSessions = new WeakMap<
-    JsonlDocument,
-    {
-      promise: Promise<JsonlSession>;
-      progressCallbacks: Array<(loaded: number, total: number) => void>;
-    }
-  >();
 
   constructor(private context: vscode.ExtensionContext) {
     this.indexCache = new JsonlIndexCache(
       path.join(context.globalStorageUri.fsPath, "jsonl-index"),
     );
+    this.sessions = new JsonlSessionLoader({
+      cache: this.indexCache,
+      fingerprint: (document) => this.fingerprint(document.uri),
+      openSource: (document) => {
+        const pending = document.pendingSource;
+        document.pendingSource = null;
+        return pending ?? openDocumentSource(document.uri);
+      },
+    });
     registerDataViewerCacheClearer(() => this.clearJsonlCaches());
   }
 
@@ -74,93 +78,24 @@ export class JsonlViewerProvider implements vscode.CustomReadonlyEditorProvider<
   }
 
   /** Load the cached line index when the file identity matches; build and store on a miss. */
-  private async openSession(
-    document: JsonlDocument,
-    options?: {
-      requestId?: number;
-      onProgress?: (loaded: number, total: number) => void;
-    },
-  ): Promise<JsonlSession> {
-    // Check for inflight operation to deduplicate concurrent opens
-    const inflight = this.inflightSessions.get(document);
-    if (inflight) {
-      // Join the inflight operation: add progress callback and await result
-      if (options?.onProgress) {
-        inflight.progressCallbacks.push(options.onProgress);
-      }
-      return await inflight.promise;
-    }
-
-    // Start new operation
-    const progressCallbacks: Array<(loaded: number, total: number) => void> = [];
-    if (options?.onProgress) {
-      progressCallbacks.push(options.onProgress);
-    }
-
-    const promise = (async (): Promise<JsonlSession> => {
-      const fingerprint = await this.fingerprint(document.uri);
-      const source = document.pendingSource
-        ? await document.pendingSource
-        : await openDocumentSource(document.uri);
-      document.pendingSource = null;
-
-      // Try cache hit first.
-      let cachedIndex: Awaited<ReturnType<JsonlIndexCache["get"]>> = null;
-      if (fingerprint) {
-        try {
-          cachedIndex = await this.indexCache.get(fingerprint);
-        } catch {
-          cachedIndex = null;
-        }
-      }
-
-      if (cachedIndex) {
-        // Cache hit: skip progress, use cached index directly.
-        const file = await JsonlFile.open(source, cachedIndex);
-        return new JsonlSession(file);
-      }
-
-      // Cache miss: show progress and build index.
-      const file = await JsonlFile.open(source, undefined, {
-        onProgress: (loaded, total) => {
-          // Call all registered progress callbacks (errors are ignored to avoid breaking indexing)
-          for (const cb of progressCallbacks) {
-            try {
-              cb(loaded, total);
-            } catch {
-              // Ignore callback errors
-            }
-          }
-        },
-        cancel: document.cancelToken,
-      });
-
-      // Store the built index in cache.
-      if (fingerprint) {
-        try {
-          await this.indexCache.set(fingerprint, file.index);
-        } catch {
-          // A cache write failure must not fail the open; the index is already in memory.
-        }
-      }
-
-      return new JsonlSession(file);
-    })();
-
-    this.inflightSessions.set(document, { promise, progressCallbacks });
-
-    try {
-      return await promise;
-    } finally {
-      this.inflightSessions.delete(document);
-    }
+  private openSession(document: JsonlDocument, options?: ReopenOptions): Promise<JsonlSession> {
+    return this.sessions.open(document, {
+      replace: options?.replace,
+      onProgress: options?.onProgress,
+      cancel: document.cancelToken,
+    });
   }
 
   private async fingerprint(uri: vscode.Uri): Promise<FileFingerprint | null> {
     if (uri.scheme !== "file") return null;
     try {
       const stat = await vscode.workspace.fs.stat(uri);
-      return { key: buildDocumentCacheId(uri), size: stat.size, mtimeMs: stat.mtime };
+      return {
+        key: buildDocumentCacheId(uri),
+        size: stat.size,
+        mtimeMs: stat.mtime,
+        ctimeMs: stat.ctime,
+      };
     } catch {
       return null;
     }
@@ -168,7 +103,7 @@ export class JsonlViewerProvider implements vscode.CustomReadonlyEditorProvider<
 
   /** Clear the disk indexes and every open JSONL view; closed views consume a one-shot. */
   async clearJsonlCaches(): Promise<void> {
-    await this.indexCache.clear();
+    await this.sessions.clearCaches();
     const active = [...this.panels].filter((handler) => !handler.disposed);
     for (const handler of active) handler.emit("clearJsonlCache");
     if (active.length === 0) this.clearPending = true;
@@ -192,6 +127,7 @@ export class JsonlViewerProvider implements vscode.CustomReadonlyEditorProvider<
     };
 
     const handler = Handler.bind(webviewPanel, document.uri);
+    bindOpenExternal(handler, (url) => vscode.env.openExternal(vscode.Uri.parse(url)));
     // Always the current session: a reload replaces it.
     const current = () => document.session;
 
@@ -199,7 +135,12 @@ export class JsonlViewerProvider implements vscode.CustomReadonlyEditorProvider<
       session: current,
       reopen: async (options) => {
         const previous = current();
-        document.session = await this.openSession(document, options);
+        const next = await this.openSession(document, options);
+        if (document.cancelToken.cancelled) {
+          next.dispose();
+          return;
+        }
+        document.session = next;
         previous?.dispose();
       },
       emit: (type, payload) => handler.emit(type, payload),

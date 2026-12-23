@@ -25,6 +25,8 @@ import type { JsonlSession } from "../service/jsonlSession";
 export interface ReopenOptions {
   /** Webview-issued request id for progress/info correlation. */
   requestId?: number;
+  /** A reload must supersede an older in-flight open instead of joining it. */
+  replace?: boolean;
   /** Called during index build with loaded/total bytes. */
   onProgress?: (loaded: number, total: number) => void;
   /** Checked before each chunk; throw if cancelled. */
@@ -87,6 +89,7 @@ export function createJsonlHandlers(context: JsonlHandlerContext) {
       try {
         await reopen({
           requestId: request?.requestId,
+          replace: true,
           onProgress: (loaded, total) => {
             if (request?.requestId != null) {
               emit("jsonlIndexProgress", {

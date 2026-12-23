@@ -18,6 +18,13 @@ interface ParquetTopBarProps {
   /** Matched columns currently hidden by "only selected", so the user can reveal them. */
   hiddenHitCount: number;
   onRevealHiddenHits: () => void;
+  onlyMatchingRows: boolean;
+  onToggleOnlyMatchingRows: () => void;
+  filterRulesOpen: boolean;
+  ruleCount: number;
+  onToggleFilterRules: () => void;
+  /** Route query edits through the viewer so clearing can also end Only matching rows. */
+  onQueryChange: (next: string) => void;
 }
 
 /** Find controls plus the file meta; the table and its selection stay outside this bar. */
@@ -32,6 +39,12 @@ export default function ParquetTopBar({
   visibleColumnCount,
   hiddenHitCount,
   onRevealHiddenHits,
+  onlyMatchingRows,
+  onToggleOnlyMatchingRows,
+  filterRulesOpen,
+  ruleCount,
+  onToggleFilterRules,
+  onQueryChange,
 }: ParquetTopBarProps) {
   return (
     <header className="parquet-viewer__topbar">
@@ -62,7 +75,7 @@ export default function ParquetTopBar({
           placeholder={$t("parquet.findInFile")}
           aria-label={$t("parquet.findInFile")}
           value={search.query}
-          onChange={(event) => search.handleQueryChange(event.target.value)}
+          onChange={(event) => onQueryChange(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== "Enter") return;
             event.preventDefault();
@@ -78,7 +91,7 @@ export default function ParquetTopBar({
             type="button"
             className="parquet-viewer__find-clear"
             onClick={() => {
-              search.handleQueryChange("");
+              onQueryChange("");
               searchInputRef.current?.focus();
             }}
             title={$t("common.close")}
@@ -95,6 +108,33 @@ export default function ParquetTopBar({
           aria-label={search.searching ? $t("parquet.stopSearch") : $t("parquet.searchAllRows")}
         >
           <span className={`codicon ${search.searching ? "codicon-stop-circle" : "codicon-run"}`} />
+        </button>
+      </div>
+      <div className="parquet-viewer__find-toggles">
+        <button
+          type="button"
+          className="parquet-viewer__find-toggle"
+          data-only-matching-rows
+          aria-pressed={onlyMatchingRows}
+          disabled={!onlyMatchingRows && !search.query.trim() && ruleCount === 0}
+          onClick={onToggleOnlyMatchingRows}
+          title={$t("parquet.onlyMatchingRowsHint")}
+        >
+          <span className="codicon codicon-filter" aria-hidden="true" />
+          {$t("parquet.onlyMatchingRows")}
+        </button>
+        <button
+          type="button"
+          className="parquet-viewer__find-toggle"
+          data-filter-rules
+          aria-expanded={filterRulesOpen}
+          aria-controls="parquet-filter-rules"
+          onClick={onToggleFilterRules}
+          title={$t("parquet.filterRulesHint")}
+        >
+          <span className="codicon codicon-list-filter" aria-hidden="true" />
+          {$t("parquet.filterRules")}
+          {ruleCount > 0 ? ` (${ruleCount})` : ""}
         </button>
       </div>
       <div className="parquet-viewer__find-state">

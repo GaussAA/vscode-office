@@ -12,6 +12,7 @@ import {
   type JsonlEntrySummary,
 } from "@/common/jsonlTypes";
 import { classifyEntry, clipText, truncate } from "@/service/entryClassifier";
+import { isRawJsonNumber, rawJsonNumberText } from "@/common/losslessJson";
 import {
   findCaseInsensitive,
   foldNeedle,
@@ -145,6 +146,10 @@ export function classifyHit(value: unknown, needle: string): "key" | "value" | "
   while (stack.length > 0 && visited < 20_000 && !(inKey && inValue)) {
     const node = stack.pop();
     visited++;
+    if (isRawJsonNumber(node)) {
+      if (findCaseInsensitive(rawJsonNumberText(node), foldNeedle(needle))) inValue = true;
+      continue;
+    }
     if (Array.isArray(node)) {
       for (const item of node) stack.push(item);
       continue;

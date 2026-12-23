@@ -19,8 +19,7 @@ const OPERATOR_LABEL_KEYS: Record<ParquetFilterOperator, string> = {
 interface ParquetFilterBarProps {
   columns: ParquetColumnInfo[];
   filters: ParquetColumnFilter[];
-  scope: "page" | "file";
-  /** True while the host scans the whole file for the current filters. */
+  /** True while the host scans the whole file for the current rules. */
   scanning?: boolean;
   /** Whole-file match count; null until a scan has answered. */
   fileCount?: number | null;
@@ -29,32 +28,26 @@ interface ParquetFilterBarProps {
   /** Column preselected by a header funnel click. */
   initialColumn?: string;
   autoFocus?: boolean;
-  /** Rows kept by the page filter, and rows loaded on this page before filtering. */
-  shownRows: number;
-  totalRows: number;
   onChange: (filters: ParquetColumnFilter[]) => void;
-  onScopeChange: (scope: "page" | "file") => void;
+  onClose: () => void;
 }
 
 /**
- * Column filter bar. The default scope filters the loaded page without touching paging; the
- * explicit whole-file scope asks the host to scan and then pages through original pages that
- * contain matches.
+ * Advanced Filter rules for Find in data. It is opened on demand (top-bar rules button or a
+ * column header funnel), always scans the whole file, and never owns a page/file scope switch.
+ * Rules and the main query both stay transient; clearing the switch discards them.
  */
 export default function ParquetFilterBar({
   columns,
   filters,
-  scope,
   scanning = false,
   fileCount = null,
   fileCapped = false,
   fileError = null,
   initialColumn,
   autoFocus = false,
-  shownRows,
-  totalRows,
   onChange,
-  onScopeChange,
+  onClose,
 }: ParquetFilterBarProps) {
   const [selectedColumn, setSelectedColumn] = useState(() =>
     initialColumn && columns.some((candidate) => candidate.name === initialColumn)
@@ -88,35 +81,16 @@ export default function ParquetFilterBar({
   };
 
   return (
-    <div className="parquet-viewer__filterbar" role="search" aria-label={$t("parquet.filterScope")}>
-      <span className="parquet-viewer__filter-label">
+    <div
+      id="parquet-filter-rules"
+      className="parquet-viewer__filterbar"
+      role="search"
+      aria-label={$t("parquet.filterRules")}
+    >
+      <span className="parquet-viewer__filter-label" title={$t("parquet.filterRulesHint")}>
         <span className="codicon codicon-list-filter" aria-hidden="true" />
-        {$t("parquet.filterScope")}
+        {$t("parquet.filterRules")}
       </span>
-      <div
-        className="parquet-viewer__filter-scope"
-        role="group"
-        aria-label={$t("parquet.filterScope")}
-      >
-        <button
-          type="button"
-          data-filter-scope="page"
-          className={`parquet-viewer__filter-scope-btn${scope === "page" ? " parquet-viewer__filter-scope-btn--active" : ""}`}
-          aria-pressed={scope === "page"}
-          onClick={() => onScopeChange("page")}
-        >
-          {$t("parquet.filterScopePage")}
-        </button>
-        <button
-          type="button"
-          data-filter-scope="file"
-          className={`parquet-viewer__filter-scope-btn${scope === "file" ? " parquet-viewer__filter-scope-btn--active" : ""}`}
-          aria-pressed={scope === "file"}
-          onClick={() => onScopeChange("file")}
-        >
-          {$t("parquet.filterScopeFile")}
-        </button>
-      </div>
       <select
         className="parquet-viewer__filter-column"
         aria-label={$t("parquet.filterColumn")}
@@ -186,18 +160,7 @@ export default function ParquetFilterBar({
           {$t("parquet.filterClear")}
         </button>
       )}
-      {filters.length > 0 && scope === "page" && (
-        <span
-          className="parquet-viewer__filter-count parquet-viewer__filter-count--push"
-          role="status"
-        >
-          {$t("parquet.filterShowing", {
-            shown: shownRows.toLocaleString(),
-            total: totalRows.toLocaleString(),
-          })}
-        </span>
-      )}
-      {filters.length > 0 && scope === "file" && (
+      {filters.length > 0 && (
         <span className="parquet-viewer__filter-summary">
           <span className="parquet-viewer__filter-count" role="status">
             {scanning
@@ -213,16 +176,17 @@ export default function ParquetFilterBar({
               {$t("parquet.filterFileCapped", { count: fileCount.toLocaleString() })}
             </span>
           )}
-          {!scanning && !fileError && fileCount !== null && (
-            <span className="parquet-viewer__filter-count">
-              {$t("parquet.filterShowing", {
-                shown: shownRows.toLocaleString(),
-                total: totalRows.toLocaleString(),
-              })}
-            </span>
-          )}
         </span>
       )}
+      <button
+        type="button"
+        className="parquet-viewer__filter-close"
+        onClick={onClose}
+        aria-label={$t("common.close")}
+        title={$t("common.close")}
+      >
+        <span className="codicon codicon-close" aria-hidden="true" />
+      </button>
     </div>
   );
 }

@@ -9,12 +9,14 @@
 
 import { mediaPlaceholder, sniffMedia } from "./parquetMedia.ts";
 import { JSON_CONTAINER_PARSE_MAX_CHARS } from "../../util/jsonTokens.ts";
+import { isRawJsonNumber, parseJsonLossless, rawJsonNumberText } from "@/common/losslessJson";
 
 /** The grid never needs more than this many characters of a serialized container. */
 export const PARQUET_CELL_JSON_CHARS = 2048;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null) return false;
+  if (isRawJsonNumber(value)) return false;
   return (
     !(value instanceof Date) && !(value instanceof Uint8Array) && !(value instanceof ArrayBuffer)
   );
@@ -127,6 +129,10 @@ function stringifyJsonContainer(
   };
   const writeValue = (item: unknown, depth: number): void => {
     if (truncated) return;
+    if (isRawJsonNumber(item)) {
+      append(rawJsonNumberText(item));
+      return;
+    }
     if (item === null || item === undefined) {
       append("null");
       return;
@@ -140,7 +146,20 @@ function stringifyJsonContainer(
       return;
     }
     if (typeof item === "number") {
-      append(Number.isFinite(item) ? (Object.is(item, -0) ? "0" : JSON.stringify(item)) : "null");
+      // Unlike JSON.stringify, keep the distinctions a data reader needs: NaN is not null,
+      // Infinity is not null, and -0 is not 0. These bare tokens match displayText.ts and the
+      // nested Parquet cell formatter.
+      append(
+        Number.isNaN(item)
+          ? "NaN"
+          : item === Number.POSITIVE_INFINITY
+            ? "Infinity"
+            : item === Number.NEGATIVE_INFINITY
+              ? "-Infinity"
+              : Object.is(item, -0)
+                ? "-0"
+                : JSON.stringify(item),
+      );
       return;
     }
     if (typeof item === "boolean") {
@@ -225,7 +244,7 @@ function parseJsonContainer(value: unknown): unknown {
     const text = value.trim();
     if (!text.startsWith("[") && !text.startsWith("{")) return null;
     try {
-      parsed = JSON.parse(text) as unknown;
+      parsed = parseJsonLossless(text);
     } catch {
       return null;
     }

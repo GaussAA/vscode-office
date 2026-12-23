@@ -8,9 +8,13 @@
  */
 import { parquetReadObjects, type FileMetaData } from "hyparquet";
 import { compressors } from "hyparquet-compressors";
-import { toDisplayText } from "@/common/displayText";
+import { formatCellValue } from "@/common/parquetCellFormat";
 import { asyncBufferFrom } from "@/common/parquetSchema";
-import { openParquetFile, type ParquetColumnInfo } from "@/common/parquetReader";
+import {
+  createParquetDataReadSupport,
+  openParquetFile,
+  type ParquetColumnInfo,
+} from "@/common/parquetReader";
 import type {
   ParquetColumnProfile,
   ParquetColumnScan,
@@ -19,6 +23,7 @@ import type {
   ParquetProfileState,
 } from "@/common/parquetProfileTypes";
 import type { ByteSource } from "@/common/byteSource";
+import { cellSearchText } from "./parquetColumnScan";
 
 /** The shapes hyparquet hands back for a statistics min/max. */
 type MinMax = bigint | boolean | number | string | Date | Uint8Array;
@@ -26,16 +31,10 @@ type MinMax = bigint | boolean | number | string | Date | Uint8Array;
 /** Footer magic (4 bytes) plus the metadata length (4 bytes). Nothing else is needed up front. */
 const PROFILE_TAIL_PROBE_BYTES = 8;
 
-function formatExtreme(value: MinMax): string {
-  if (value instanceof Date) return value.toISOString();
-  if (value instanceof Uint8Array) {
-    try {
-      return new TextDecoder("utf-8", { fatal: true }).decode(value);
-    } catch {
-      return `0x${Array.from(value, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-    }
-  }
-  return String(value);
+function formatExtreme(value: MinMax, type?: string): string {
+  // Statistics carry raw values (often bytes for BYTE_ARRAY); project them with the same
+  // declared-type-aware formatter as table cells and search keys.
+  return formatCellValue(value, type);
 }
 
 function compareExtreme(left: MinMax, right: MinMax): number {
@@ -150,8 +149,12 @@ export function profileFromParquet(info: {
     if (coversEveryGroup && aggregate.nullGroups === rowGroups.length && rowCount > 0) {
       profile.nullRatio = aggregate.nulls / rowCount;
     }
-    if (aggregate.min !== undefined) profile.min = formatExtreme(aggregate.min);
-    if (aggregate.max !== undefined) profile.max = formatExtreme(aggregate.max);
+    if (aggregate.min !== undefined) {
+      profile.min = formatExtreme(aggregate.min, aggregate.column.type);
+    }
+    if (aggregate.max !== undefined) {
+      profile.max = formatExtreme(aggregate.max, aggregate.column.type);
+    }
     return profile;
   });
 
@@ -193,8 +196,8 @@ const PARQUET_SCAN_VALUE_CHARS = 120;
 /** Distinct values tracked before the histogram stops growing (cardinality becomes a floor). */
 const PARQUET_SCAN_MAX_VALUES = 200_000;
 
-function scanDisplayText(value: unknown): string {
-  const text = toDisplayText(value);
+function scanDisplayText(value: unknown, type: string): string {
+  const text = cellSearchText(value, type);
   return text.length > PARQUET_SCAN_VALUE_CHARS
     ? `${text.slice(0, PARQUET_SCAN_VALUE_CHARS)}…`
     : text;
@@ -227,6 +230,7 @@ export async function scanParquetColumn(
   let scanned = 0;
   let nulls = 0;
   let empties = 0;
+  const support = createParquetDataReadSupport(info.metadata);
 
   while (scanned < maxRows) {
     const end = Math.min(scanned + PARQUET_SCAN_CHUNK, maxRows);
@@ -237,8 +241,11 @@ export async function scanParquetColumn(
       columns: [name],
       rowStart: scanned,
       rowEnd: end,
+      utf8: false,
+      parsers: support.parsers,
       compressors,
     });
+    support.repairRows(rows);
     for (const row of rows) {
       const value = row[name];
       if (value === null || value === undefined) {
@@ -249,7 +256,7 @@ export async function scanParquetColumn(
         empties += 1;
         continue;
       }
-      const text = scanDisplayText(value);
+      const text = scanDisplayText(value, column.type);
       const current = counts.get(text);
       if (current !== undefined) counts.set(text, current + 1);
       else if (counts.size < PARQUET_SCAN_MAX_VALUES) counts.set(text, 1);
@@ -311,6 +318,7 @@ export async function scanEmptyShares(
   const totalSteps = maxRows * requested.length;
   const progressStep = Math.max(1, Math.floor(totalSteps / 10));
   const shares: ParquetEmptyShare[] = [];
+  const support = createParquetDataReadSupport(info.metadata);
   let completed = 0;
   let reported = 0;
 
@@ -329,8 +337,11 @@ export async function scanEmptyShares(
         columns: [name],
         rowStart: scanned,
         rowEnd: end,
+        utf8: false,
+        parsers: support.parsers,
         compressors,
       });
+      support.repairRows(rows);
       for (const row of rows) {
         const value = row[name];
         if (value === null || value === undefined) nulls += 1;

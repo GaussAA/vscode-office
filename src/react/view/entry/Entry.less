@@ -246,6 +246,24 @@
   font-size: 11px;
 }
 
+/* The collapsed row must offer a visible full-value entry point, not only the chevron. */
+.jsonl-valuebar__toggle-label {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: var(--jl-radius-sm);
+  background: var(--jl-control);
+  color: var(--jl-fg);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+  transition: background var(--motion-fast) var(--motion-ease);
+}
+
+.jsonl-valuebar__toggle:hover .jsonl-valuebar__toggle-label {
+  background: var(--jl-control-hover);
+}
+
 .jsonl-valuebar__body {
   padding: 0 16px 10px;
   animation: jsonl-valuebar-in var(--motion-base) var(--motion-ease);
@@ -253,8 +271,9 @@
 
 .jsonl-valuebar__meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 6px 12px;
   padding: 0 0 6px;
 }
 
@@ -688,13 +707,21 @@
 
 .jsonl-detail__header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  align-content: center;
+  gap: 4px 8px;
   flex: 1 1 auto;
   min-width: 0;
-  height: 32px;
-  padding: 0;
+  min-height: 32px;
+  height: auto;
+  padding: 2px 0;
   background: transparent;
+}
+
+/* Keep each action on its own line intact: the row grows instead of squeezing or clipping. */
+.jsonl-detail__header > * {
+  flex-shrink: 0;
 }
 
 .jsonl-detail__index {
@@ -707,7 +734,8 @@
 }
 
 .jsonl-detail__spacer {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .jsonl-detail__header .ant-btn {
@@ -719,7 +747,8 @@
   color: var(--jl-muted);
   box-shadow: none;
   font-family: inherit;
-  font-size: 11px;
+  font-size: 12px;
+  white-space: nowrap;
   transition:
     background var(--motion-fast) var(--motion-ease),
     color var(--motion-fast) var(--motion-ease);
@@ -742,7 +771,7 @@
   border-radius: var(--jl-radius-sm);
   background: var(--jl-control);
   color: var(--jl-muted);
-  font-size: 10.5px;
+  font-size: 11.5px;
 }
 
 .jsonl-detail__header .ant-segmented-item {
@@ -867,6 +896,16 @@
   .jsonl-valuebar__toggle {
     gap: 8px;
   }
+
+  /* Long locales ("Vollständigen Wert anzeigen") still fit beside the path/preview. */
+  .jsonl-valuebar__path {
+    max-width: 28%;
+  }
+
+  .jsonl-valuebar__toggle-label {
+    padding: 2px 6px;
+    font-size: 11.5px;
+  }
 }
 
 @media (max-width: 860px) {
@@ -875,12 +914,28 @@
   }
 }
 
+@media (max-width: 560px) {
+  /* The full-value label must outlive the preview when the pane gets truly narrow. */
+  .jsonl-valuebar__preview {
+    display: none;
+  }
+
+  .jsonl-valuebar__path {
+    flex: 1 1 auto;
+    max-width: none;
+  }
+
+  .jsonl-valuebar__toggle {
+    padding: 0 10px;
+  }
+}
+
 @media (max-width: 620px) {
   .jsonl-detail__header .ant-btn {
-    font-size: 10px;
+    font-size: 11px;
   }
 
   .jsonl-detail__header .ant-segmented {
-    font-size: 10px;
+    font-size: 11px;
   }
 }

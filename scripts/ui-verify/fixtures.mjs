@@ -9,7 +9,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parquetMetadata } from "hyparquet";
 import { parquetWriteBuffer } from "hyparquet-writer";
+import { ByteWriter } from "hyparquet-writer/src/bytewriter.js";
+import { writeMetadata } from "hyparquet-writer/src/metadata.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const repoRoot = join(here, "..", "..");
@@ -36,6 +39,31 @@ function writeIfMissing(path, create) {
   const bytes = create();
   writeFileSync(path, new Uint8Array(bytes));
   return path;
+}
+
+/**
+ * Re-encode a parquet footer after `mutate(metadata)`, keeping every data page byte-for-byte.
+ *
+ * The writer's `statistics` switch is file-wide, so a fixture with a column group that really
+ * lacks statistics (partial answer) or a column that lacks them entirely (missing) has to be
+ * produced by editing the serialized metadata. That keeps the UI's profile states backed by
+ * real footer bytes instead of a canned reply.
+ */
+function rewriteFooter(buffer, mutate) {
+  const bytes = new Uint8Array(buffer);
+  const metadataLength = new DataView(buffer).getUint32(bytes.length - 8, true);
+  const metadataStart = bytes.length - 8 - metadataLength;
+  const metadata = parquetMetadata(buffer);
+  mutate(metadata);
+  const writer = new ByteWriter();
+  writeMetadata(writer, metadata);
+  const encoded = writer.getBytes();
+  const out = new Uint8Array(metadataStart + encoded.length + 8);
+  out.set(bytes.subarray(0, metadataStart));
+  out.set(encoded, metadataStart);
+  new DataView(out.buffer).setUint32(metadataStart + encoded.length, encoded.length, true);
+  out.set([0x50, 0x41, 0x52, 0x31], metadataStart + encoded.length + 4);
+  return out;
 }
 
 export function createFixtures(cacheDir) {
@@ -77,6 +105,42 @@ export function createFixtures(cacheDir) {
       columnData: [{ name: "id", data: new Int32Array(0), type: "INT32" }],
     }),
   );
+
+  // The four profile states, from real footer statistics: `id` and `name` are fully covered
+  // (`name` has 60 real nulls in 300 rows), `active` has no statistics at all, and `score`
+  // carries statistics only in its first of two row groups.
+  const stats = writeIfMissing(join(cacheDir, "stats.parquet"), () => {
+    const n = 300;
+    const ids = new Int32Array(n);
+    const names = [];
+    const flags = [];
+    const scores = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      ids[i] = i + 1;
+      names.push(i % 5 === 0 ? null : `user-${i % 10}`);
+      flags.push(i % 3 === 0);
+      scores[i] = Math.round(Math.sin(i / 7) * 1000) / 10;
+    }
+    const buffer = parquetWriteBuffer({
+      rowGroupSize: 150,
+      columnData: [
+        { name: "id", data: ids, type: "INT32" },
+        { name: "name", data: names, type: "STRING", nullable: true },
+        { name: "active", data: flags, type: "BOOLEAN" },
+        { name: "score", data: scores, type: "DOUBLE" },
+      ],
+    });
+    return rewriteFooter(buffer, (metadata) => {
+      for (const [groupIndex, group] of metadata.row_groups.entries()) {
+        for (const chunk of group.columns) {
+          const name = chunk.meta_data?.path_in_schema?.[0];
+          if (name === "active" || (name === "score" && groupIndex === 1)) {
+            delete chunk.meta_data.statistics;
+          }
+        }
+      }
+    });
+  });
 
   const types = writeIfMissing(join(cacheDir, "types.parquet"), () => {
     const longName = "a very long column name with spaces 中文";
@@ -279,6 +343,7 @@ export function createFixtures(cacheDir) {
     nested: nestedSample,
     mixed,
     empty,
+    stats,
     types,
     preview,
     wide,

@@ -246,7 +246,7 @@ export default [
       const name = await page.evaluate(
         `document.querySelectorAll('.parquet-viewer__list-null')[1].textContent`,
       );
-      expect(name === "null 12%", `the new file's badge is ${name}`);
+      expect(name === "null 0%", `the new file's badge is ${name}`);
       return "a profile reply for the previous file is dropped mid-open, the new one is accepted";
     },
   },

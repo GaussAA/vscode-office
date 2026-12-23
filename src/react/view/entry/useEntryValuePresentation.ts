@@ -7,6 +7,7 @@ import { $t } from "../../i18n/i18nConfig.ts";
 import { fullValueText } from "./entryFormat.ts";
 import { collapsedChars, readPanel, readSelection } from "./entrySelection.ts";
 import { JSON_CONTAINER_PARSE_MAX_CHARS } from "../../util/jsonTokens.ts";
+import { isRawJsonNumber, parseJsonLossless } from "@/common/losslessJson";
 
 interface UseEntryValuePresentationOptions {
   entry: JsonlEntryDetail | null;
@@ -42,14 +43,14 @@ export function useEntryValuePresentation({
   const jsonValue = useMemo(() => {
     if (selection?.source !== "value" || media || markdown) return null;
     const value = selection.value;
-    if (value && typeof value === "object") return value;
+    if (value && typeof value === "object" && !isRawJsonNumber(value)) return value;
     if (typeof value !== "string" || value.length > JSON_CONTAINER_PARSE_MAX_CHARS) {
       return null;
     }
     const trimmed = value.trim();
     if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return null;
     try {
-      const parsed = JSON.parse(trimmed) as unknown;
+      const parsed = parseJsonLossless(trimmed);
       return parsed && typeof parsed === "object" ? parsed : null;
     } catch {
       return null;

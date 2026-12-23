@@ -93,7 +93,12 @@ export class OfficeViewerProvider implements vscode.CustomReadonlyEditorProvider
       fingerprint: async () => {
         try {
           const stat = await vscode.workspace.fs.stat(uri);
-          return { key: buildDocumentCacheId(uri), size: stat.size, mtimeMs: stat.mtime };
+          return {
+            key: buildDocumentCacheId(uri),
+            size: stat.size,
+            mtimeMs: stat.mtime,
+            ctimeMs: stat.ctime,
+          };
         } catch {
           // A virtual or unsupported scheme cannot validate bytes; scan, but do not cache.
           return null;
@@ -115,7 +120,12 @@ export class OfficeViewerProvider implements vscode.CustomReadonlyEditorProvider
       .on("mediaSaveChunk", (chunk) => this.mediaSaves.chunk(chunk, handler, uri))
       // The memo describes bytes. A write to the file invalidates every answer even if the
       // webview has not reloaded the panel yet.
-      .on("fileChange", () => parquet.clearSearchCache());
+      .on("fileChange", () => parquet.clearSearchCache())
+      // The webview announces a successful reload, not just a send: a half-written file can
+      // still fail to parse, and that failure must not be reported as a reload.
+      .on("parquetReloaded", () => {
+        vscode.window.setStatusBarMessage("Parquet reloaded", 2_000);
+      });
     // A batch scan can run for seconds on a wide nested schema; closing the tab aborts it
     // instead of letting the host decode to the row cap for nobody.
     webviewPanel.onDidDispose(() => {

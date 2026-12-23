@@ -31,6 +31,8 @@ interface ParquetKeyInput {
   cursor: { row: number; col: number } | null;
   rows: number;
   cols: number;
+  /** Absolute positions of the columns currently rendered, when some are hidden. */
+  columns?: readonly number[];
   page: number;
   pageCount: number;
   visibleRows: number;
@@ -82,6 +84,7 @@ export function resolveParquetKey({
   cursor,
   rows,
   cols,
+  columns,
   page,
   pageCount,
   visibleRows,
@@ -90,9 +93,37 @@ export function resolveParquetKey({
   if (key === "Escape") return { type: "escape" };
   if (key === "Enter") return { type: "inspect" };
   const totalRows = Math.max(1, rows);
-  const totalCols = Math.max(1, cols);
+  const requestedCols = columns && columns.length > 0 ? columns : null;
+  const totalCols = requestedCols ? requestedCols.length : Math.max(1, cols);
   const pages = Math.max(1, pageCount);
   const base = cursor ?? { row: 0, col: 0 };
+  const firstCol = requestedCols ? requestedCols[0] : 0;
+  const lastCol = requestedCols ? requestedCols[requestedCols.length - 1] : totalCols - 1;
+  const clampToVisible = (col: number): number => {
+    if (!requestedCols) return Math.max(0, Math.min(totalCols - 1, col));
+    let nearest = requestedCols[0];
+    for (const candidate of requestedCols) {
+      if (candidate === col) return candidate;
+      if (candidate < col) nearest = candidate;
+      else break;
+    }
+    return nearest;
+  };
+  const baseCol = clampToVisible(base.col);
+  const moveColumn = (delta: number): number => {
+    if (!requestedCols) return Math.max(0, Math.min(totalCols - 1, baseCol + delta));
+    if (delta === -Infinity) return firstCol;
+    if (delta === Infinity) return lastCol;
+    if (delta === 0) return baseCol;
+    const current = requestedCols.indexOf(baseCol);
+    if (current >= 0) {
+      return requestedCols[Math.max(0, Math.min(requestedCols.length - 1, current + delta))];
+    }
+    if (delta > 0) {
+      return requestedCols.find((candidate) => candidate > baseCol) ?? lastCol;
+    }
+    return [...requestedCols].reverse().find((candidate) => candidate < baseCol) ?? firstCol;
+  };
 
   if ((ctrlKey || metaKey) && (key === "Home" || key === "End")) {
     return {
@@ -103,13 +134,13 @@ export function resolveParquetKey({
   }
   if (key === "PageDown") {
     if (base.row + visibleRows <= totalRows - 1) {
-      return { type: "reveal", row: base.row + visibleRows, col: base.col };
+      return { type: "reveal", row: base.row + visibleRows, col: baseCol };
     }
     return { type: "turn", page: Math.min(pages - 1, page + 1), where: "first" };
   }
   if (key === "PageUp") {
     if (base.row - visibleRows >= 0) {
-      return { type: "reveal", row: base.row - visibleRows, col: base.col };
+      return { type: "reveal", row: base.row - visibleRows, col: baseCol };
     }
     return { type: "turn", page: Math.max(0, page - 1), where: "last" };
   }
@@ -129,15 +160,10 @@ export function resolveParquetKey({
     // Letters and modifiers must not cold-start the grid. Only a navigation key does.
     return { type: "none" };
   }
-  if (!cursor) return { type: "reveal", row: 0, col: 0 };
+  if (!cursor) return { type: "reveal", row: 0, col: firstCol };
   return {
     type: "reveal",
     row: Math.max(0, Math.min(totalRows - 1, base.row + move[0])),
-    col:
-      move[1] === -Infinity
-        ? 0
-        : move[1] === Infinity
-          ? totalCols - 1
-          : Math.max(0, Math.min(totalCols - 1, base.col + move[1])),
+    col: moveColumn(move[1]),
   };
 }

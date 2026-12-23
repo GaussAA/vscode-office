@@ -28,10 +28,12 @@ export function buildDocumentCacheId(uri: Uri): string {
  * cache fingerprint: without it a cached scan cannot be validated, so it is only reported when
  * the stat really succeeded.
  */
-async function statDocument(uri: Uri): Promise<{ size?: number; mtimeMs?: number }> {
+async function statDocument(
+  uri: Uri,
+): Promise<{ size?: number; mtimeMs?: number; ctimeMs?: number }> {
   try {
     const stat = await workspace.fs.stat(uri);
-    return { size: stat.size, mtimeMs: stat.mtime };
+    return { size: stat.size, mtimeMs: stat.mtime, ctimeMs: stat.ctime };
   } catch {
     return {};
   }
@@ -52,7 +54,7 @@ export async function emitVirtualOfficeOpen(
   const now = Date.now();
   const ext = extname(uri.fsPath);
   const readOnly = await isUriReadOnly(uri);
-  const { size, mtimeMs } = await statDocument(uri);
+  const { size, mtimeMs, ctimeMs } = await statDocument(uri);
   const payload: OfficeOpenMessage = {
     ext,
     path: getPayloadPath(uri),
@@ -62,6 +64,7 @@ export async function emitVirtualOfficeOpen(
     readOnly,
     size,
     mtimeMs,
+    ctimeMs,
     nonce: now,
     ...(options.clearCache ? { clearCache: true } : {}),
   };
@@ -91,7 +94,7 @@ export async function emitFileOfficeOpen(
   // The webview fetches the bytes itself for this scheme, so the size only informs its size
   // guard and the two stat fields are the share cache's fingerprint; the host never reads the
   // file here.
-  const { size, mtimeMs } = await statDocument(uri);
+  const { size, mtimeMs, ctimeMs } = await statDocument(uri);
   const payload: OfficeOpenMessage = {
     ext: extname(uri.fsPath),
     path: webview.asWebviewUri(uri).toString(),
@@ -101,6 +104,7 @@ export async function emitFileOfficeOpen(
     readOnly: await isUriReadOnly(uri),
     size,
     mtimeMs,
+    ctimeMs,
     ...(options.clearCache ? { clearCache: true } : {}),
   };
   handler.emit("open", payload);

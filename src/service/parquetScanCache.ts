@@ -20,6 +20,7 @@ export interface ParquetScanFingerprint {
   key: string;
   size?: number;
   mtimeMs?: number;
+  ctimeMs?: number;
 }
 
 interface CachedFile {
@@ -34,6 +35,7 @@ function fileKey(fingerprint: ParquetScanFingerprint): string {
     fingerprint.key,
     fingerprint.size ?? "?",
     fingerprint.mtimeMs ?? "?",
+    fingerprint.ctimeMs ?? "?",
   ].join("\u0000");
 }
 

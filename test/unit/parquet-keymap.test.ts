@@ -154,3 +154,96 @@ test("resolveParquetKey: handles Cmd key on Mac (metaKey)", () => {
   const action = resolveParquetKey({ ...baseInput, key: "Home", metaKey: true });
   assert.deepStrictEqual(action, { type: "turn", page: 0, where: "first" });
 });
+
+test("resolveParquetKey: hidden columns are skipped left/right and at Home/End", () => {
+  const visible = { ...baseInput, columns: [0, 2, 5], cols: 3 };
+  assert.deepStrictEqual(
+    resolveParquetKey({ ...visible, key: "ArrowRight", cursor: { row: 5, col: 0 } }),
+    {
+      type: "reveal",
+      row: 5,
+      col: 2,
+    },
+  );
+  assert.deepStrictEqual(
+    resolveParquetKey({ ...visible, key: "ArrowRight", cursor: { row: 5, col: 2 } }),
+    {
+      type: "reveal",
+      row: 5,
+      col: 5,
+    },
+  );
+  assert.deepStrictEqual(
+    resolveParquetKey({ ...visible, key: "ArrowRight", cursor: { row: 5, col: 5 } }),
+    {
+      type: "reveal",
+      row: 5,
+      col: 5,
+    },
+  );
+  assert.deepStrictEqual(
+    resolveParquetKey({ ...visible, key: "ArrowLeft", cursor: { row: 5, col: 2 } }),
+    {
+      type: "reveal",
+      row: 5,
+      col: 0,
+    },
+  );
+  assert.deepStrictEqual(
+    resolveParquetKey({ ...visible, key: "Home", cursor: { row: 5, col: 5 } }),
+    {
+      type: "reveal",
+      row: 5,
+      col: 0,
+    },
+  );
+  assert.deepStrictEqual(
+    resolveParquetKey({ ...visible, key: "End", cursor: { row: 5, col: 0 } }),
+    {
+      type: "reveal",
+      row: 5,
+      col: 5,
+    },
+  );
+  assert.deepStrictEqual(
+    resolveParquetKey({ ...visible, key: "ArrowDown", cursor: { row: 5, col: 2 } }),
+    {
+      type: "reveal",
+      row: 6,
+      col: 2,
+    },
+  );
+});
+
+test("resolveParquetKey: a cursor on a hidden column lands on a rendered column", () => {
+  const visible = { ...baseInput, columns: [0, 2, 5], cols: 3 };
+  assert.deepStrictEqual(
+    resolveParquetKey({ ...visible, key: "ArrowRight", cursor: { row: 5, col: 1 } }),
+    {
+      type: "reveal",
+      row: 5,
+      col: 2,
+    },
+  );
+  assert.deepStrictEqual(
+    resolveParquetKey({ ...visible, key: "ArrowLeft", cursor: { row: 5, col: 1 } }),
+    {
+      type: "reveal",
+      row: 5,
+      col: 0,
+    },
+  );
+  assert.deepStrictEqual(
+    resolveParquetKey({ ...visible, key: "ArrowDown", cursor: { row: 5, col: 3 } }),
+    {
+      type: "reveal",
+      row: 6,
+      col: 2,
+    },
+  );
+  assert.deepStrictEqual(resolveParquetKey({ ...visible, key: "ArrowDown", cursor: null }), {
+    type: "reveal",
+    row: 0,
+    col: 0,
+  });
+});

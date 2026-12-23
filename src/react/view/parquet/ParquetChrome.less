@@ -31,43 +31,6 @@
   white-space: nowrap;
 }
 
-.parquet-viewer__filter-scope {
-  display: inline-flex;
-  flex: 0 0 auto;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--pv-radius-sm);
-  background: var(--pv-control);
-}
-
-.parquet-viewer__filter-scope-btn {
-  padding: 2px 8px;
-  border: 0;
-  border-radius: calc(var(--pv-radius-sm) - 2px);
-  background: transparent;
-  color: var(--pv-muted);
-  font-family: inherit;
-  font-size: 11px;
-  line-height: 1.4;
-  cursor: pointer;
-}
-
-.parquet-viewer__filter-scope-btn:hover {
-  background: var(--pv-control-hover);
-  color: var(--pv-fg);
-}
-
-.parquet-viewer__filter-scope-btn--active {
-  background: var(--pv-control-active);
-  color: var(--pv-fg);
-  font-weight: 600;
-}
-
-.parquet-viewer__filter-scope-btn:focus-visible {
-  outline: 1px solid var(--pv-focus);
-  outline-offset: -1px;
-}
-
 .parquet-viewer__filter-column,
 .parquet-viewer__filter-operator,
 .parquet-viewer__filter-input {
@@ -171,7 +134,6 @@
   white-space: nowrap;
 }
 
-.parquet-viewer__filter-count--push,
 .parquet-viewer__filter-summary {
   margin-left: auto;
 }
@@ -789,4 +751,136 @@
   min-height: 0;
   overflow: hidden;
   background: var(--pv-canvas);
+}
+
+/* Find in data: one query entry, with the row-visibility switch and advanced rules beside it. */
+.parquet-viewer__find-toggles {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 2px;
+}
+
+.parquet-viewer__find-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--pv-radius-sm);
+  background: transparent;
+  color: var(--pv-muted);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--pv-control-hover);
+    color: var(--pv-fg);
+  }
+
+  &[aria-pressed="true"],
+  &[aria-expanded="true"] {
+    background: var(--pv-control-active);
+    color: var(--pv-fg);
+    font-weight: 600;
+  }
+
+  &:focus-visible {
+    outline: 1px solid var(--pv-focus);
+    outline-offset: 1px;
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+}
+
+.parquet-viewer__filter-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  margin-left: 2px;
+  border: 0;
+  border-radius: var(--pv-radius-sm);
+  background: var(--pv-control);
+  color: var(--pv-muted);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--pv-control-hover);
+    color: var(--pv-fg);
+  }
+
+  &:focus-visible {
+    outline: 1px solid var(--pv-focus);
+    outline-offset: 1px;
+  }
+}
+
+/* A visible, named Profile action for the active field; the per-field badge and `i` remain. */
+.parquet-viewer__sider-actions--profile {
+  margin-top: -2px;
+}
+
+.parquet-viewer__profile-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--pv-radius-sm);
+  background: var(--pv-control);
+  color: var(--pv-muted);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: var(--pv-control-hover);
+    color: var(--pv-fg);
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: 1px solid var(--pv-focus);
+    outline-offset: -1px;
+  }
+}
+
+.parquet-viewer__profile-button-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.parquet-viewer__profile-key {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--pv-control-active);
+  color: var(--pv-fg);
+  font-family: var(--pv-mono);
+  font-size: 10px;
+  line-height: 1;
 }

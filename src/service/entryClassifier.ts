@@ -6,6 +6,7 @@
  * JSON array record both go through `classifyEntry`, which parses the text at most once.
  */
 import { JSONL_MAX_LINE_BYTES } from "@/common/jsonlTypes";
+import { isRawJsonNumber, parseJsonLossless, rawJsonNumberText } from "@/common/losslessJson";
 
 /** The four mutually exclusive entry kinds. */
 export type EntryKind = "empty" | "invalid" | "too-large" | "value";
@@ -101,10 +102,13 @@ const LABEL_KEYS = [
 const NESTED_LABEL_KEYS = ["query", "name", "title", "label", "id", "key"] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return (
+    typeof value === "object" && value !== null && !Array.isArray(value) && !isRawJsonNumber(value)
+  );
 }
 
 function scalarLabel(candidate: unknown): string | undefined {
+  if (isRawJsonNumber(candidate)) return truncate(rawJsonNumberText(candidate), 40);
   if (typeof candidate === "string") {
     const trimmed = candidate.trim();
     return trimmed ? truncate(trimmed, 40) : undefined;
@@ -194,7 +198,7 @@ export function classifyEntry(
 
   // 3. Try to parse as JSON
   try {
-    const value: unknown = JSON.parse(text);
+    const value: unknown = parseJsonLossless(text);
     const label = deriveLabel(value);
     return { kind: "value", text, byteSize, value, ...(label ? { label } : {}) };
   } catch (error) {

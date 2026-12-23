@@ -41,8 +41,9 @@ import ParquetErrorPane from "./ParquetErrorPane.tsx";
 import { useParquetColumnLayout } from "./useParquetColumnLayout.ts";
 import { useParquetSiderResize } from "./useParquetSiderResize.ts";
 import { useParquetColumnFocus } from "./useParquetColumnFocus.ts";
-import { filterParquetPage, type ParquetColumnFilter } from "./parquetPageFilter";
+import { selectParquetPageRows, type ParquetColumnFilter } from "./parquetPageFilter";
 import { useParquetRowFilters } from "./useParquetRowFilters.ts";
+import { useParquetRowVisibility } from "./useParquetRowVisibility.ts";
 import { useParquetPageData } from "./useParquetPageData.ts";
 import { useParquetProfile } from "./useParquetProfile.ts";
 import { useParquetInspector } from "./useParquetInspector.ts";
@@ -107,6 +108,8 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     column: "",
     nonce: 0,
   });
+  const [onlyMatchingRows, setOnlyMatchingRows] = useState(false);
+  const [ruleBuilderOpen, setRuleBuilderOpen] = useState(false);
   /** Stable per-document UI key. The row/width/filter restore is keyed by this, not the path. */
   const [documentKey, setDocumentKey] = useState<string | undefined>(undefined);
   const [fieldFilter, setFieldFilter] = useState("");
@@ -257,14 +260,9 @@ function ParquetViewer({ dark }: { dark: boolean }) {
 
   const selectionAnchor = useRef<number | null>(null);
 
-  /**
-   * A schema click: plain activates and (when the view is filtered) brings the column back;
-   * Ctrl/Cmd toggles the selection; Shift extends it from the last plain click. Selection
-   * only controls visibility, so it deliberately does not replace the active column.
-   */
-  const onSchemaColumnClick = useCallback(
-    (position: number, event?: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => {
-      if (event?.shiftKey) {
+  const toggleSchemaSelection = useCallback(
+    (position: number, extend: boolean) => {
+      if (extend) {
         const anchor = selectionAnchor.current ?? position;
         const start = Math.min(anchor, position);
         const end = Math.max(anchor, position);
@@ -273,11 +271,28 @@ function ParquetViewer({ dark }: { dark: boolean }) {
         changeSelectedColumns([...selectedColumns, ...range]);
         return;
       }
+      selectionAnchor.current = position;
+      const selected = new Set(selectedColumns);
+      if (selected.has(position)) selected.delete(position);
+      else selected.add(position);
+      changeSelectedColumns([...selected]);
+    },
+    [changeSelectedColumns, selectedColumns],
+  );
+
+  /**
+   * A schema click: plain activates and (when the view is filtered) brings the column back;
+   * Ctrl/Cmd toggles the selection; Shift extends it from the last anchor. Selection
+   * only controls visibility, so it deliberately does not replace the active column.
+   */
+  const onSchemaColumnClick = useCallback(
+    (position: number, event?: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => {
+      if (event?.shiftKey) {
+        toggleSchemaSelection(position, true);
+        return;
+      }
       if (event && (event.ctrlKey || event.metaKey)) {
-        const selected = new Set(selectedColumns);
-        if (selected.has(position)) selected.delete(position);
-        else selected.add(position);
-        changeSelectedColumns([...selected]);
+        toggleSchemaSelection(position, false);
         return;
       }
       selectionAnchor.current = position;
@@ -286,7 +301,7 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       }
       focusColumn(position);
     },
-    [changeSelectedColumns, focusColumn, selectedColumns, showOnlySelected],
+    [changeSelectedColumns, focusColumn, selectedColumns, showOnlySelected, toggleSchemaSelection],
   );
 
   const goToPage = useCallback(
@@ -299,48 +314,35 @@ function ParquetViewer({ dark }: { dark: boolean }) {
 
   const {
     rowFilters,
-    filterScope,
     fileFilter,
-    fileFilterActive,
-    displayedPage,
-    displayedPageCount,
+    rulesActive,
+    rulesReady,
     filteredColumnNames,
     clearRowFilters,
     changeRowFilters: applyRowFilters,
-    changeFilterScope,
     resetRowFilters,
     restoreRowFilters,
-    goToDisplayedPage,
-  } = useParquetRowFilters({
-    fileInfo,
-    documentKey,
-    page,
-    pageSize,
-    totalPages,
-    goToPage,
-  });
+  } = useParquetRowFilters({ fileInfo });
 
-  const changeRowFilters = useCallback(
-    (next: ParquetColumnFilter[]) => {
-      applyRowFilters(next);
-      clearSelection();
-      clearPendingCursor();
-    },
-    [applyRowFilters, clearSelection, clearPendingCursor],
-  );
-
-  const startColumnFilter = useCallback((columnName: string) => {
-    setFilterFocus((current) => ({ column: columnName, nonce: current.nonce + 1 }));
+  const rowFiltersRef = useRef<ParquetColumnFilter[]>([]);
+  const onlyMatchingRowsRef = useRef(false);
+  const queryRef = useRef("");
+  const beforeSearchJumpRef = useRef<() => void>(() => {});
+  const getRowFilters = useCallback(() => rowFiltersRef.current, []);
+  const resetFindMode = useCallback(() => {
+    setOnlyMatchingRows(false);
+    setRuleBuilderOpen(false);
   }, []);
 
-  // Search jumps and explicit row jumps must land on the requested file row, so they clear
-  // the page-local filter; ordinary page turns keep it (ADR-0040).
+  // Search may jump only inside its own hit set. If an advanced rule is hiding that row, the
+  // callback installed below clears the rules with a visible receipt instead of leaving the
+  // target page hidden by an invisible page-local filter.
   const searchGoToPage = useCallback(
     (next: number | ((current: number) => number)) => {
-      clearRowFilters();
+      beforeSearchJumpRef.current();
       goToPage(next);
     },
-    [clearRowFilters, goToPage],
+    [goToPage],
   );
 
   const requestSearch = useCallback(
@@ -412,7 +414,7 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     requestSearch,
     cancelHostSearch,
   });
-  const { query, matchRows, matchedColumns, resetSearch } = search;
+  const { query, matchRows, matchedColumns, resetSearch, handleQueryChange } = search;
 
   const hiddenMatchedColumns = useMemo(() => {
     const visible = new Set(visibleColumns);
@@ -456,6 +458,110 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     });
   }, []);
 
+  const { activeRows, filterActive, displayedPage, displayedPageCount, goToDisplayedPage } =
+    useParquetRowVisibility({
+      page,
+      pageSize,
+      totalPages,
+      goToPage,
+      queryRows: search.hasCurrentResult ? matchRows : null,
+      onlyMatchingRows,
+      rowFilters,
+      fileFilter,
+      rulesReady,
+    });
+
+  const stopOnlyMatchingRows = useCallback(() => {
+    if (rowFiltersRef.current.length > 0) clearRowFilters();
+    setOnlyMatchingRows(false);
+    setRuleBuilderOpen(false);
+  }, [clearRowFilters]);
+
+  const changeFindQuery = useCallback(
+    (next: string) => {
+      handleQueryChange(next);
+      // Clearing the query removes the only source of matching rows in simple mode; turn the
+      // switch off at the event that caused it instead of leaving an enabled control hiding
+      // nothing. With advanced rules present, those rules remain the row filter.
+      if (next.trim() === "" && rowFiltersRef.current.length === 0) setOnlyMatchingRows(false);
+    },
+    [handleQueryChange],
+  );
+
+  const toggleOnlyMatchingRows = useCallback(() => {
+    if (onlyMatchingRowsRef.current) {
+      stopOnlyMatchingRows();
+      return;
+    }
+    if (!queryRef.current.trim() && rowFiltersRef.current.length === 0) return;
+    setOnlyMatchingRows(true);
+  }, [stopOnlyMatchingRows]);
+
+  const toggleRuleBuilder = useCallback(() => {
+    setRuleBuilderOpen((open) => !open);
+  }, []);
+
+  const changeRowFilters = useCallback(
+    (next: ParquetColumnFilter[]) => {
+      applyRowFilters(next);
+      clearSelection();
+      clearPendingCursor();
+      if (next.length > 0) setOnlyMatchingRows(true);
+      else if (!queryRef.current.trim()) setOnlyMatchingRows(false);
+    },
+    [applyRowFilters, clearSelection, clearPendingCursor],
+  );
+
+  const startColumnFilter = useCallback((columnName: string) => {
+    setRuleBuilderOpen(true);
+    setFilterFocus((current) => ({ column: columnName, nonce: current.nonce + 1 }));
+  }, []);
+
+  useEffect(() => {
+    rowFiltersRef.current = rowFilters;
+  }, [rowFilters]);
+  useEffect(() => {
+    onlyMatchingRowsRef.current = onlyMatchingRows;
+  }, [onlyMatchingRows]);
+  useEffect(() => {
+    queryRef.current = query;
+  }, [query]);
+  useEffect(() => {
+    beforeSearchJumpRef.current = () => {
+      if (rowFiltersRef.current.length === 0) return;
+      clearRowFilters();
+      setOnlyMatchingRows(false);
+      setRuleBuilderOpen(false);
+      message.info($t("parquet.filterClearedForJump"));
+    };
+  }, [clearRowFilters, message]);
+
+  // While Only matching rows uses the query, typing/scope changes schedule one debounced
+  // whole-file search. Explicit Cancel does not re-arm the timer (its dependencies do not
+  // change), so the user can stop a slow scan without an immediate restart.
+  const searchLatest = useRef(search);
+  useEffect(() => {
+    searchLatest.current = search;
+  });
+  useEffect(() => {
+    if (!onlyMatchingRows || rulesActive) return;
+    if (!search.query.trim() || search.hasCurrentResult) return;
+    const timer = window.setTimeout(() => {
+      const current = searchLatest.current;
+      if (!current.hasCurrentResult && !current.searching) void current.runSearch();
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [
+    onlyMatchingRows,
+    rulesActive,
+    search.query,
+    search.hasCurrentResult,
+    searchScope,
+    activeColumn,
+    visibleColumns,
+    fileInfo,
+  ]);
+
   const { pageRows, loadedPage, loadedStart, pageLoading, resetPageData } = useParquetPageData({
     sessionRef,
     fileInfo,
@@ -471,8 +577,8 @@ function ParquetViewer({ dark }: { dark: boolean }) {
   }, [resetPageData]);
 
   const filteredPage = useMemo(
-    () => filterParquetPage(pageRows, fileInfo?.columns ?? [], rowFilters),
-    [pageRows, fileInfo, rowFilters],
+    () => selectParquetPageRows(pageRows, loadedStart, activeRows),
+    [pageRows, loadedStart, activeRows],
   );
   const visiblePageRows = filteredPage.rows;
   const rowNumbers = useMemo(
@@ -500,6 +606,7 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     selection,
     revealCursor,
     fileInfo,
+    visibleColumns,
     visiblePageRows,
     rowNumbers,
     displayedPage,
@@ -512,6 +619,16 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     getFullText,
     copyValue,
   });
+
+  // Hiding a column (Only selected / column selection) must not leave a logical cursor on a
+  // cell that no longer exists. Park it on the next rendered column, or clear it if none.
+  useEffect(() => {
+    const current = selection.cursorRef.current;
+    if (!current || visibleColumns.includes(current.col)) return;
+    const fallback = visibleColumns.find((column) => column > current.col) ?? visibleColumns.at(-1);
+    if (fallback === undefined) clearSelection();
+    else revealCursor({ row: current.row, col: fallback });
+  }, [clearSelection, revealCursor, selection.cursorRef, visibleColumns]);
 
   // Resize observer: measure the table body and update page size
   useEffect(() => {
@@ -578,6 +695,9 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       setActiveColumn(null);
       clearPin();
       clearSelection();
+      clearRowFilters();
+      setOnlyMatchingRows(false);
+      setRuleBuilderOpen(false);
       resetSearch(true);
       resetPage();
       setPage(0);
@@ -589,6 +709,7 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     });
   }, [
     clearPin,
+    clearRowFilters,
     clearSelection,
     resetCaches,
     resetPage,
@@ -613,7 +734,12 @@ function ParquetViewer({ dark }: { dark: boolean }) {
       const row = Math.max(0, Math.min(info.rowCount - 1, Math.round(rowJump) - 1));
       const session = sessionRef.current;
       if (!session) return;
-      clearRowFilters();
+      if (onlyMatchingRowsRef.current || rowFiltersRef.current.length > 0) {
+        clearRowFilters();
+        setOnlyMatchingRows(false);
+        setRuleBuilderOpen(false);
+        message.info($t("parquet.filterClearedForJump"));
+      }
       goToPage(session.rowToPage(row));
       setTargetRow(row);
     },
@@ -699,6 +825,8 @@ function ParquetViewer({ dark }: { dark: boolean }) {
     resetSearch,
     resetRowFilters,
     restoreRowFilters,
+    getRowFilters,
+    resetFindMode,
   });
 
   return (
@@ -752,19 +880,21 @@ function ParquetViewer({ dark }: { dark: boolean }) {
             onRevealHiddenHits={() =>
               changeSelectedColumns([...selectedColumns, ...hiddenMatchedColumns])
             }
+            onlyMatchingRows={onlyMatchingRows}
+            onToggleOnlyMatchingRows={toggleOnlyMatchingRows}
+            filterRulesOpen={ruleBuilderOpen}
+            ruleCount={rowFilters.length}
+            onToggleFilterRules={toggleRuleBuilder}
+            onQueryChange={changeFindQuery}
           />
-          {fileInfo.rowCount > 0 && (
+          {fileInfo.rowCount > 0 && ruleBuilderOpen && (
             <ParquetFilterBar
               key={`${documentKey ?? "pending"}-${filterFocus.nonce}`}
               columns={fileInfo.columns}
               filters={rowFilters}
-              scope={filterScope}
-              scanning={fileFilterActive && fileFilter.loading}
+              scanning={rulesActive && fileFilter.loading}
               fileCount={
-                fileFilterActive &&
-                !fileFilter.loading &&
-                !fileFilter.error &&
-                fileFilter.requestId > 0
+                rulesActive && !fileFilter.loading && !fileFilter.error && fileFilter.requestId > 0
                   ? fileFilter.rows.length
                   : null
               }
@@ -772,13 +902,8 @@ function ParquetViewer({ dark }: { dark: boolean }) {
               fileError={fileFilter.error}
               initialColumn={filterFocus.column || undefined}
               autoFocus={filterFocus.nonce > 0}
-              shownRows={visiblePageRows.length}
-              totalRows={pageRows.length}
               onChange={changeRowFilters}
-              onScopeChange={(next) => {
-                changeFilterScope(next);
-                clearSelection();
-              }}
+              onClose={() => setRuleBuilderOpen(false)}
             />
           )}
           <div className="parquet-viewer__content">
@@ -799,6 +924,7 @@ function ParquetViewer({ dark }: { dark: boolean }) {
                 onClearSelection={() => changeSelectedColumns([])}
                 onScanStructured={scanStructured}
                 onFocusColumn={onSchemaColumnClick}
+                onToggleColumnSelection={toggleSchemaSelection}
                 onInspectColumn={openProfilePanel}
               />
               <div
@@ -839,13 +965,8 @@ function ParquetViewer({ dark }: { dark: boolean }) {
                 pageSize={pageSize}
                 loadedStart={loadedStart}
                 rowNumbers={rowNumbers}
-                filteredEmpty={
-                  rowFilters.length > 0 &&
-                  !pageLoading &&
-                  !(fileFilterActive && fileFilter.loading) &&
-                  tableRows.length === 0
-                }
-                filteredEmptyText={fileFilterActive ? $t("parquet.filterFileNoMatch") : undefined}
+                filteredEmpty={filterActive && !pageLoading && tableRows.length === 0}
+                filteredEmptyText={filterActive ? $t("parquet.filterFileNoMatch") : undefined}
                 tableBodyHeight={tableBodyHeight}
                 tableRows={tableRows}
                 tableColumns={tableColumns}

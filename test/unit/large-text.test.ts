@@ -7,8 +7,6 @@ import {
   splitLargeTextRows,
 } from "@/common/largeText";
 import { formatCellValue } from "@/common/parquetCellFormat";
-import { filterParquetPage } from "@/react/view/parquet/parquetPageFilter";
-import type { ParquetColumnInfo } from "@/common/parquetReader";
 
 test("large text: placeholder splits into bounded chunks and keeps a preview", () => {
   const value = "abcdefghij";
@@ -50,27 +48,4 @@ test("large text: rows replace only large strings, including nested plain values
   );
   const nested = split.rows[0].nested as { values: unknown[] };
   assert.equal(nested.values[1], bytes);
-});
-
-test("large text: page filter scans chunks without joining for contains and notContains", () => {
-  const big = "x".repeat(20) + "needle" + "y".repeat(20);
-  const placeholder = createLargeTextPlaceholder(big, 1, 10, 8);
-  assert.ok(placeholder);
-  const value = { ...placeholder.placeholder, chunks: placeholder.chunks };
-  const columns: ParquetColumnInfo[] = [
-    { name: "text", type: "STRING", nested: false } as ParquetColumnInfo,
-  ];
-  const rows = [{ text: value }];
-  const contains = filterParquetPage(rows, columns, [
-    { column: "text", query: "needle", operator: "contains" },
-  ]);
-  assert.equal(contains.rows.length, 1);
-  const notContains = filterParquetPage(rows, columns, [
-    { column: "text", query: "needle", operator: "notContains" },
-  ]);
-  assert.equal(notContains.rows.length, 0);
-  const empty = filterParquetPage(rows, columns, [
-    { column: "text", query: "", operator: "empty" },
-  ]);
-  assert.equal(empty.rows.length, 0);
 });

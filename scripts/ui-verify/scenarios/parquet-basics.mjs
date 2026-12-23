@@ -264,7 +264,7 @@ export default [
                 item.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
             })()`);
       const walked = await page.evaluate(
-        `document.querySelector('.parquet-viewer__list-item')?.getAttribute('aria-selected')`,
+        `document.querySelector('.parquet-viewer__list-item--active')?.getAttribute('aria-current')`,
       );
       expect(walked === "true", `arrow keys did not activate the field: ${walked}`);
 
@@ -587,7 +587,7 @@ export default [
   {
     name: "parquet-profile-badges",
     async run({ page, base }) {
-      await openParquet(page, base, "?mixed=1&profile=1");
+      await openParquet(page, base, "?stats=1&profile=1");
       const ready = await page.waitFor(
         `document.querySelectorAll('.parquet-viewer__list-null').length === 4`,
       );
@@ -601,15 +601,16 @@ export default [
                 };
             })())`),
       );
-      // id 0%, name 12% (360 of 3000), active missing, score partial — four distinct answers.
+      // stats.parquet is built with real footer statistics: id 0%, name 20% (60 nulls in
+      // 300 rows), active has no statistics at all, score covers 1 of its 2 row groups.
       expect(state.badges[0] === "null 0%", `id badge is ${state.badges[0]}`);
-      expect(state.badges[1] === "null 12%", `name badge is ${state.badges[1]}`);
+      expect(state.badges[1] === "null 20%", `name badge is ${state.badges[1]}`);
       expect(state.badges[2] === "—", `missing statistics badge is ${state.badges[2]}`);
       expect(state.badges[3] === "—", `partial statistics badge is ${state.badges[3]}`);
       // The badge is aria-hidden; the sentence has to reach the row's accessible name.
       expect(
-        state.labels[1].includes("12% of rows are null"),
-        `the field row never says what 12% means: ${state.labels[1]}`,
+        state.labels[1].includes("20% of rows are null"),
+        `the field row never says what 20% means: ${state.labels[1]}`,
       );
       expect(
         state.labels[2].includes("No row-group statistics"),
@@ -620,6 +621,32 @@ export default [
         `a partial answer reads as a complete one: ${state.labels[3]}`,
       );
       return "null share + missing + partial, each spoken in aria-label";
+    },
+  },
+  {
+    name: "parquet-profile-mixed-honest",
+    async run({ page, base }) {
+      await openParquet(page, base, "?mixed=1&profile=1");
+      const ready = await page.waitFor(
+        `document.querySelectorAll('.parquet-viewer__list-null').length === 4`,
+      );
+      expect(ready, "the mixed profile badges never rendered");
+      const state = json(
+        await page.evaluate(`JSON.stringify({
+          badges: [...document.querySelectorAll('.parquet-viewer__list-null')].map(n => n.textContent),
+          labels: [...document.querySelectorAll('.parquet-viewer__list-item')].map(row => row.getAttribute('aria-label')),
+        })`),
+      );
+      // every column of mixed.parquet has statistics over its single row group and no nulls.
+      expect(
+        state.badges.length === 4 && state.badges.every((badge) => badge === "null 0%"),
+        `mixed badges are not the file's 0%: ${JSON.stringify(state.badges)}`,
+      );
+      expect(
+        state.labels.every((label) => label.includes("0% of rows are null")),
+        `mixed aria labels do not say 0%: ${JSON.stringify(state.labels)}`,
+      );
+      return "mixed's real profile is 4 × null 0%, not a canned 12%/missing/partial";
     },
   },
   {
@@ -663,6 +690,7 @@ export default [
         await page.evaluate(`JSON.stringify({
             empty: document.querySelector('.parquet-viewer__profile-empty')?.textContent ?? null,
             values: [...document.querySelectorAll('.parquet-viewer__profile-value')].map(n => n.textContent),
+            counts: [...document.querySelectorAll('.parquet-viewer__profile-count')].map(n => n.textContent),
             note: document.querySelector('.parquet-viewer__profile-note')?.textContent ?? null,
         })`),
       );
@@ -673,7 +701,14 @@ export default [
         panel.values.includes('["ko","en"]') && panel.values.includes('["ja"]'),
         `top-N lost the populated lists: ${JSON.stringify(panel.values)}`,
       );
+      // Each populated list occurs once; nulls and empty lists are counted in the share, not
+      // in the histogram.
+      expect(
+        panel.counts.length === 2 && panel.counts.every((count) => count === "1"),
+        `top-N counts are ${JSON.stringify(panel.counts)}`,
+      );
       expect(panel.note.includes("6 of 6"), `the note does not admit coverage: ${panel.note}`);
+      expect(panel.note.includes("2 distinct"), `the note does not state distinct: ${panel.note}`);
 
       await page.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
       await page.waitFor(`!document.querySelector('.parquet-viewer__profile')`);
@@ -843,14 +878,22 @@ export default [
       // and the top-N wait below then has nothing to wait for.
       const profiled = await page.waitFor(`!!document.querySelector('.parquet-viewer__list-null')`);
       expect(profiled, "the profile answer never rendered a null-share badge");
-      // Keyboard path: focus the first field row and press `i`.
-      const opened = await page.evaluate(`(() => {
-        const row = document.querySelector('.parquet-viewer__list-item');
+      // Keyboard path: focus the `active` field row and press `i`. Its real values are booleans
+      // (200 false, 100 true in the 300-row fixture), which makes a truthful, readable top-N.
+      await page.evaluate(`(() => {
+        const row = [...document.querySelectorAll('.parquet-viewer__list-item')]
+            .find(item => item.dataset.column === 'active');
         row.focus();
+      })()`);
+      // `i` reads the field cursor state set by the focus handler; give React a task to commit it.
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      const opened = await page.evaluate(`(() => {
+        const row = [...document.querySelectorAll('.parquet-viewer__list-item')]
+            .find(item => item.dataset.column === 'active');
         row.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', bubbles: true }));
         return true;
       })()`);
-      expect(opened, "could not focus the first field row");
+      expect(opened, "could not focus the active field row");
       const ready = await page.waitFor(`!!document.querySelector('.parquet-viewer__profile')`);
       expect(ready, "the profile panel never opened");
       // The automatic scan is a round trip; wait for its result, not only for the shell.
@@ -866,16 +909,29 @@ export default [
             values: [...root.querySelectorAll('.parquet-viewer__profile-value')].map(n => n.textContent),
             counts: [...root.querySelectorAll('.parquet-viewer__profile-count')].map(n => n.textContent),
             note: root.querySelector('.parquet-viewer__profile-note')?.textContent ?? null,
+            nullShare: root.querySelector('.parquet-viewer__profile-null')?.textContent ?? null,
+            range: root.querySelector('.parquet-viewer__profile-range')?.textContent ?? null,
             scanButton: [...root.querySelectorAll('button')].some(b => b.textContent.includes('Scan this column')),
           };
         })())`),
       );
-      expect(panel.name === "id", `panel header is ${panel.name}`);
+      expect(panel.name === "active", `panel header is ${panel.name}`);
       expect(panel.values.length === 2, `panel shows ${panel.values.length} values`);
-      expect(panel.values[0] === "service-a-0", `top value is ${panel.values[0]}`);
+      // mixed.parquet: active = i % 3 === 0 over 300 rows → false ×200, true ×100.
+      expect(
+        panel.values[0] === "false" && panel.values[1] === "true",
+        `top values are ${JSON.stringify(panel.values)}`,
+      );
+      expect(
+        panel.counts[0] === "200" && panel.counts[1] === "100",
+        `top counts are ${JSON.stringify(panel.counts)}`,
+      );
+      expect(panel.nullShare === "null 0%", `null share is ${panel.nullShare}`);
+      expect(panel.range === "false … true", `profile range is ${panel.range}`);
+      expect(panel.scanButton === false, "an available column still offered the manual scan");
       // The note has to admit how much of the file the scan covered.
-      expect(panel.note.includes("Scanned"), `note is ${panel.note}`);
-      expect(panel.note.includes("98 distinct"), `note is ${panel.note}`);
+      expect(panel.note.includes("Scanned 300 of 300"), `note is ${panel.note}`);
+      expect(panel.note.includes("2 distinct"), `note is ${panel.note}`);
       // Esc closes and puts focus back on the row that opened it.
       await page.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
       const closed = await page.waitFor(`!document.querySelector('.parquet-viewer__profile')`);
@@ -885,20 +941,60 @@ export default [
           `JSON.stringify({ column: document.activeElement?.dataset?.column ?? null })`,
         ),
       );
-      expect(focus.column === "id", `focus returned to ${focus.column}`);
-      // Reopen and leave it open: this scenario supplies the documentation screenshot, and a
-      // screenshot of a closed panel documents nothing.
-      await page.evaluate(
-        `document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', bubbles: true }))`,
+      expect(focus.column === "active", `focus returned to ${focus.column}`);
+      const profileButton = json(
+        await page.evaluate(`JSON.stringify((() => {
+          const button = document.querySelector('.parquet-viewer__profile-button');
+          return {
+            exists: !!button,
+            disabled: button?.disabled ?? null,
+            text: button?.innerText ?? '',
+            label: button?.getAttribute('aria-label') ?? '',
+          };
+        })())`),
       );
+      expect(
+        profileButton.exists && profileButton.disabled === false,
+        "the named Profile action for the active field is missing or disabled",
+      );
+      expect(
+        /column profile/i.test(profileButton.text) && /\bi\b/i.test(profileButton.text),
+        `the Profile action does not name itself and its shortcut: ${JSON.stringify(profileButton)}`,
+      );
+      expect(
+        /active/.test(profileButton.label),
+        `the Profile action does not name the active field: ${profileButton.label}`,
+      );
+      // Reopen through that visible named action (not the hidden i shortcut) and leave the
+      // panel open: this scenario supplies the documentation screenshot.
+      await page.evaluate(`document.querySelector('.parquet-viewer__profile-button')?.click()`);
       await page.waitFor(`document.querySelectorAll('.parquet-viewer__profile-row').length === 2`);
-      return `top-N ${panel.values[0]} ×${panel.counts[0]}, note admits coverage, Esc returns focus`;
+      const typography = json(
+        await page.evaluate(`JSON.stringify((() => {
+          const range = document.querySelector('.parquet-viewer__profile-range');
+          const metric = document.querySelector('.parquet-viewer__profile-null');
+          return {
+            rangeSize: range ? parseFloat(getComputedStyle(range).fontSize) : 0,
+            metricSize: metric ? parseFloat(getComputedStyle(metric).fontSize) : 0,
+            rangeWrap: range ? getComputedStyle(range).whiteSpace : null,
+          };
+        })())`),
+      );
+      expect(
+        typography.metricSize >= 11 && (typography.rangeSize === 0 || typography.rangeSize >= 11),
+        `profile key readings are below 11px: ${JSON.stringify(typography)}`,
+      );
+      expect(
+        typography.rangeWrap === null || typography.rangeWrap === "normal",
+        "profile range still clips on one line",
+      );
+      return `top-N ${panel.values[0]} ×${panel.counts[0]} / ${panel.values[1]} ×${panel.counts[1]}, note admits coverage, Esc returns focus`;
     },
   },
   {
     name: "parquet-profile-missing-column",
     async run({ page, base }) {
-      await openParquet(page, base, "?mixed=1&profile=1");
+      await openParquet(page, base, "?stats=1&profile=1");
       // The badges only exist once the host's profile answer has landed; clicking before that
       // reads as "no statistics" and would test a different screen than the one intended.
       const profiled = await page.waitFor(
@@ -928,7 +1024,109 @@ export default [
         `document.querySelectorAll('.parquet-viewer__profile-row').length === 2`,
       );
       expect(scanned, "the explicit scan never produced a top-N");
-      return "no statistics: explicit scan, then top-N";
+      const after = json(
+        await page.evaluate(`JSON.stringify({
+          values: [...document.querySelectorAll('.parquet-viewer__profile-value')].map(n => n.textContent),
+          counts: [...document.querySelectorAll('.parquet-viewer__profile-count')].map(n => n.textContent),
+        })`),
+      );
+      // Even a column whose statistics were stripped has real values behind it: active is
+      // false ×200 / true ×100 (i % 3 === 0 over 300 rows).
+      expect(
+        after.values[0] === "false" && after.values[1] === "true",
+        `active values after scan: ${JSON.stringify(after.values)}`,
+      );
+      expect(
+        after.counts[0] === "200" && after.counts[1] === "100",
+        `active counts after scan: ${JSON.stringify(after.counts)}`,
+      );
+      return "no statistics: explicit scan, then the column's real top-N and counts";
+    },
+  },
+  {
+    name: "parquet-profile-topn-per-column",
+    async run({ page, base }) {
+      await openParquet(page, base, "?mixed=1&profile=1");
+      const profiled = await page.waitFor(
+        `document.querySelectorAll('.parquet-viewer__list-null').length === 4`,
+      );
+      expect(profiled, "the mixed profile badges never rendered");
+      const inspect = async (column) => {
+        await page.evaluate(`(() => {
+          const row = [...document.querySelectorAll('.parquet-viewer__list-item')]
+              .find(item => item.dataset.column === ${JSON.stringify(column)});
+          row?.focus();
+        })()`);
+        // The schema's `i` handler reads the field-cursor state committed by onFocus.
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        await page.evaluate(`(() => {
+          const row = [...document.querySelectorAll('.parquet-viewer__list-item')]
+              .find(item => item.dataset.column === ${JSON.stringify(column)});
+          row?.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', bubbles: true }));
+        })()`);
+        const ready = await page.waitFor(`(() => {
+          const root = document.querySelector('.parquet-viewer__profile');
+          return root?.querySelector('.parquet-viewer__profile-name')?.textContent === ${JSON.stringify(column)}
+              && root.querySelectorAll('.parquet-viewer__profile-row').length > 0;
+        })()`);
+        expect(ready, `the ${column} profile never produced its scan`);
+        const panel = json(
+          await page.evaluate(`JSON.stringify((() => {
+            const root = document.querySelector('.parquet-viewer__profile');
+            return {
+              values: [...root.querySelectorAll('.parquet-viewer__profile-value')].map(n => n.textContent),
+              counts: [...root.querySelectorAll('.parquet-viewer__profile-count')].map(n => n.textContent),
+              note: root.querySelector('.parquet-viewer__profile-note')?.textContent ?? null,
+            };
+          })())`),
+        );
+        await page.evaluate(
+          `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`,
+        );
+        const closed = await page.waitFor(`!document.querySelector('.parquet-viewer__profile')`);
+        expect(closed, `Escape did not close the ${column} profile`);
+        return panel;
+      };
+
+      // Each column's top-N is its own values with real occurrence counts: not one canned list
+      // returned for every column, and not counts borrowed from another column.
+      const names = await inspect("name");
+      expect(names.values.length === 10, `name top-N has ${names.values.length} rows`);
+      expect(names.values[0] === "service-a-0", `name top value is ${names.values[0]}`);
+      expect(
+        names.values.every((value) => /^service-[a-z]-\d+$/.test(value ?? "")),
+        `name top values are ${JSON.stringify(names.values)}`,
+      );
+      expect(
+        names.counts.every((count) => count === "1"),
+        `name counts are ${JSON.stringify(names.counts)}`,
+      );
+      expect(names.note.includes("300 distinct"), `name note is ${names.note}`);
+
+      const scores = await inspect("score");
+      expect(scores.values.length === 10, `score top-N has ${scores.values.length} rows`);
+      expect(
+        JSON.stringify(scores.values.slice(0, 4)) ===
+          JSON.stringify(["-100", "100", "-99.99", "99.99"]),
+        `score top values are ${JSON.stringify(scores.values)}`,
+      );
+      expect(
+        JSON.stringify(scores.counts.slice(0, 4)) === JSON.stringify(["4", "4", "3", "3"]),
+        `score top counts are ${JSON.stringify(scores.counts)}`,
+      );
+      expect(scores.note.includes("290 distinct"), `score note is ${scores.note}`);
+
+      const ids = await inspect("id");
+      expect(
+        ids.values[0] === "1" && ids.values[1] === "10",
+        `id top values are ${JSON.stringify(ids.values.slice(0, 2))}`,
+      );
+      expect(
+        ids.counts.every((count) => count === "1"),
+        `id counts are ${JSON.stringify(ids.counts)}`,
+      );
+      expect(ids.note.includes("300 distinct"), `id note is ${ids.note}`);
+      return "top-N/counts follow each column's own fixture values (name, score, id)";
     },
   },
   {

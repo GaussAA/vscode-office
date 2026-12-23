@@ -1,5 +1,5 @@
 import { $t } from "../../i18n/i18nConfig.ts";
-import { useEffect, useMemo, useState, type RefObject } from "react";
+import { useEffect, useId, useMemo, useState, type RefObject } from "react";
 import { embeddedMediaBytes, type EmbeddedMediaInfo } from "@/common/embeddedImage";
 import { MAX_MEDIA_PREVIEW_BYTES } from "@/common/mediaSaveTypes";
 import { chunkText, formatBytes, type ValueText } from "./entryFormat.ts";
@@ -99,6 +99,8 @@ export default function EntryValuePanel({
   viewKey,
 }: Props) {
   const [expanded, setExpanded] = useState(false);
+  const toggleId = useId();
+  const bodyId = useId();
   const chunks = useMemo(() => (panel ? chunkText(panel.text) : []), [panel]);
   const [view, setView] = useState<{ key: string; mode: "preview" | "raw" }>({
     key: "",
@@ -156,9 +158,11 @@ export default function EntryValuePanel({
     <div className={`jsonl-valuebar${open ? " jsonl-valuebar--open" : ""}`}>
       <button
         ref={toggleRef}
+        id={toggleId}
         type="button"
         className="jsonl-valuebar__toggle"
         aria-expanded={open}
+        aria-controls={open && panel ? bodyId : undefined}
         aria-label={open ? $t("jsonl.hideValue") : $t("jsonl.showValue")}
         onClick={onToggle}
         title={open ? $t("jsonl.hideValue") : $t("jsonl.showValue")}
@@ -170,13 +174,23 @@ export default function EntryValuePanel({
             {typeLabel} · {$t("jsonl.valueChars", { count: chars.toLocaleString() })}
           </span>
         )}
+        {/* A visible, focusable name for the full-value entry point: the chevron alone was
+            too quiet to find. The whole row stays the same single toggle button. */}
+        <span className="jsonl-valuebar__toggle-label" aria-hidden="true">
+          {open ? $t("jsonl.hideValue") : $t("jsonl.showValue")}
+        </span>
         <span
           className={`codicon ${open ? "codicon-chevron-down" : "codicon-chevron-up"}`}
           aria-hidden="true"
         />
       </button>
       {open && panel && (
-        <div className={`jsonl-valuebar__body${expanded ? " jsonl-valuebar__body--expanded" : ""}`}>
+        <div
+          id={bodyId}
+          role="region"
+          aria-labelledby={toggleId}
+          className={`jsonl-valuebar__body${expanded ? " jsonl-valuebar__body--expanded" : ""}`}
+        >
           <div className="jsonl-valuebar__meta">
             {media && (
               <div

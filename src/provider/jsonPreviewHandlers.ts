@@ -18,6 +18,7 @@ export interface JsonSourceFingerprint {
   key: string;
   size: number;
   mtimeMs: number;
+  ctimeMs?: number;
 }
 
 export interface JsonSource {
@@ -25,6 +26,8 @@ export interface JsonSource {
   byteSize: number;
   /** True only when the text is an unsaved editor buffer, i.e. it differs from the disk. */
   fromBuffer: boolean;
+  /** A clean editor buffer has `fromBuffer: false` but is still buffer text, not disk bytes. */
+  origin?: "disk" | "buffer";
   /** Cached top-level record ranges for this text, when the disk fingerprint matched. */
   records?: JsonRecordRange[] | null;
   fingerprint?: JsonSourceFingerprint;
@@ -32,9 +35,11 @@ export interface JsonSource {
 
 /** The three ways the provider can reach a document; the provider backs them with `vscode`. */
 export interface JsonSourceReader {
+  /** Stable key for a disk fingerprint; without it the text is read but never cached. */
+  key?: string;
   /** The editor that has this document open, if any. `isDirty` means it has unsaved edits. */
   openBuffer(): { text: string; isDirty: boolean } | undefined;
-  stat(): PromiseLike<{ size: number; mtime?: number }>;
+  stat(): PromiseLike<{ size: number; mtime?: number; ctime?: number }>;
   readFile(): PromiseLike<Uint8Array>;
 }
 
@@ -46,20 +51,75 @@ export interface JsonSourceReader {
 export async function readJsonSource(reader: JsonSourceReader): Promise<JsonSource> {
   const open = reader.openBuffer();
   if (open) {
-    return { text: open.text, byteSize: utf8ByteSize(open.text), fromBuffer: open.isDirty };
+    return {
+      text: open.text,
+      byteSize: utf8ByteSize(open.text),
+      fromBuffer: open.isDirty,
+      origin: "buffer",
+    };
   }
 
-  const stat = await reader.stat();
+  const before = await reader.stat();
   // A file above this cap can only be too-large; do not read 500 MB to say so.
-  if (stat.size > JSON_MAX_ARRAY_BYTES) {
-    return { text: "", byteSize: stat.size, fromBuffer: false };
+  if (before.size > JSON_MAX_ARRAY_BYTES) {
+    return { text: "", byteSize: before.size, fromBuffer: false, origin: "disk" };
   }
   const bytes = await reader.readFile();
+  let after: { size: number; mtime?: number; ctime?: number } | undefined;
+  try {
+    after = await reader.stat();
+  } catch {
+    // The bytes were readable but their disk snapshot can no longer be confirmed; use them
+    // without a fingerprint instead of handing the cache a claim it cannot verify.
+    after = undefined;
+  }
+  const fingerprint: JsonSourceFingerprint | undefined =
+    reader.key &&
+    after &&
+    typeof before.mtime === "number" &&
+    after.size === before.size &&
+    after.mtime === before.mtime &&
+    after.ctime === before.ctime &&
+    bytes.byteLength === before.size
+      ? {
+          key: reader.key,
+          size: before.size,
+          mtimeMs: before.mtime,
+          ...(typeof before.ctime === "number" ? { ctimeMs: before.ctime } : {}),
+        }
+      : undefined;
   return {
     text: new TextDecoder().decode(bytes),
     byteSize: bytes.byteLength,
     fromBuffer: false,
+    origin: "disk",
+    ...(fingerprint ? { fingerprint } : {}),
   };
+}
+
+/** The cache lookup is optional and must never make a readable document fail to open. */
+export interface JsonRangeCacheReader {
+  get(fingerprint: JsonSourceFingerprint): PromiseLike<JsonRecordRange[] | null>;
+}
+
+/**
+ * Read the text and, only when it is a verified disk snapshot with a matching fingerprint,
+ * attach the cached top-level ranges. The fingerprint is created by `readJsonSource` from
+ * the same read, so old text can never be paired with a newer stat or a clean buffer with disk
+ * bytes; without that fingerprint, neither lookup nor write should happen.
+ */
+export async function readJsonSourceWithCache(
+  reader: JsonSourceReader,
+  cache?: JsonRangeCacheReader | null,
+): Promise<JsonSource> {
+  const source = await readJsonSource(reader);
+  if (!source.fingerprint || !cache) return source;
+  try {
+    const records = await cache.get(source.fingerprint);
+    return { ...source, records };
+  } catch {
+    return source;
+  }
 }
 
 export interface JsonPreviewHandlerContext {
@@ -99,6 +159,10 @@ export function createJsonPreviewHandlers(context: JsonPreviewHandlerContext, in
   };
   // The one owner of the session: a reload replaces it, so every handler reads it at call time.
   let session = open(initial);
+  // A read may finish after a newer reload started (or after the panel closed). Only the newest
+  // reload may install its session; older reads must not dispose it or emit stale information.
+  let generation = 0;
+  let disposed = false;
 
   const emitInfo = () => {
     context.emit("jsonInfo", session.info);
@@ -154,17 +218,26 @@ export function createJsonPreviewHandlers(context: JsonPreviewHandlerContext, in
      * the old session disposed, which also stops its running search.
      */
     async reload() {
+      if (disposed) return;
+      const requestGeneration = ++generation;
       try {
         const source = await context.read();
-        session.dispose();
-        session = open(source);
+        if (disposed || requestGeneration !== generation) return;
+        const next = open(source);
+        const previous = session;
+        session = next;
+        previous.dispose();
         emitInfo();
       } catch (error) {
+        if (disposed || requestGeneration !== generation) return;
         context.reportError(error instanceof Error ? error.message : String(error));
       }
     },
 
     dispose() {
+      if (disposed) return;
+      disposed = true;
+      generation++;
       session.dispose();
     },
   };

@@ -111,7 +111,7 @@ test("formatCellValue: binary bytes render as hex, not control characters", () =
   assert.equal(formatCellValue(new Uint8Array([1, 2, 3])), "0x01 02 03");
   assert.equal(
     formatCellValue({ blob: new Uint8Array([0xff, 0xfe]) }),
-    '{"blob":"0xff fe"}',
+    '{"blob":"0xfffe"}',
     "nested binary values must not become numeric-key objects",
   );
   assert.equal(

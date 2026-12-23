@@ -20,12 +20,9 @@ export class Handler {
   }
 
   on(event: string, callback: (content: any) => unknown): this {
-    if (event != "init") {
-      const listens = this.eventEmitter.listeners(event);
-      if (listens.length >= 1) {
-        this.eventEmitter.removeListener(event, listens[0]);
-      }
-    }
+    // Events are a multicast bus: independent listeners must all run. Replacing the first
+    // listener made a later `fileChange` cleanup silently drop the reload registered by
+    // `handleCommonEvent`, so external edits stopped reaching the webview.
     this.eventEmitter.on(event, async (content: any) => {
       try {
         await callback(content);
@@ -74,7 +71,16 @@ export class Handler {
       );
     }
     if (uri.scheme === "file") {
-      return vscode.workspace.createFileSystemWatcher(uri.fsPath);
+      // An absolute `fsPath` is not a portable VS Code glob: on Windows its backslashes are
+      // escape characters, so the watcher silently never matches a file outside every
+      // workspace folder. A RelativePattern rooted at the parent directory is valid on both
+      // platforms and still watches exactly the one document.
+      const parent = vscode.Uri.joinPath(uri, "..");
+      const name = uri.path.split("/").pop() ?? "";
+      if (name) {
+        return vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(parent, name));
+      }
+      return undefined;
     }
     return undefined;
   }

@@ -24,6 +24,8 @@ export interface OfficeOpenMessage {
    * so a cached scan is not reused.
    */
   mtimeMs?: number;
+  /** Last status-change time; part of cache validation when a stat is available. */
+  ctimeMs?: number;
   /** Set when the host refused to read an oversized virtual document. */
   tooLarge?: boolean;
   /**

@@ -1,4 +1,5 @@
 import { makePathKey, pathToText, type PathSeg } from "../entry/entryFormat.ts";
+import { isRawJsonNumber, rawJsonNumberText } from "@/common/losslessJson";
 
 export interface JsonPathMatch {
   key: string;
@@ -7,6 +8,7 @@ export interface JsonPathMatch {
 }
 
 function entriesOf(value: unknown): [PathSeg, unknown][] {
+  if (isRawJsonNumber(value)) return [];
   if (Array.isArray(value)) return value.map((item, index) => [index, item]);
   if (typeof value === "object" && value !== null) {
     return Object.entries(value as Record<string, unknown>);
@@ -17,6 +19,7 @@ function entriesOf(value: unknown): [PathSeg, unknown][] {
 function primitiveText(value: unknown): string {
   if (typeof value === "string") return value;
   if (value === null) return "null";
+  if (isRawJsonNumber(value)) return rawJsonNumberText(value);
   if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
     return String(value);
   }
@@ -39,7 +42,7 @@ export function firstMatchKey(value: unknown, term: string): string | null {
       if (typeof segment === "string" && segment.toLowerCase().includes(needle)) {
         return makePathKey(childPath);
       }
-      if (typeof child === "object" && child !== null) {
+      if (typeof child === "object" && child !== null && !isRawJsonNumber(child)) {
         const found = visit(child, childPath);
         if (found) return found;
       } else if (primitiveText(child).toLowerCase().includes(needle)) {
@@ -67,7 +70,7 @@ export function collectMatchPaths(value: unknown, term: string, limit = 200): Js
         results.push({ key: makePathKey(childPath), path: pathToText(childPath), snippet: key });
         continue;
       }
-      if (typeof child === "object" && child !== null) {
+      if (typeof child === "object" && child !== null && !isRawJsonNumber(child)) {
         visit(child, childPath);
       } else {
         const text = primitiveText(child);

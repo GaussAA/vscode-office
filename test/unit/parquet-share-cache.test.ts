@@ -43,6 +43,7 @@ const scope = {
   key: "file:///data.parquet",
   size: 1024,
   mtimeMs: 1_700_000_000_000,
+  ctimeMs: 1_700_000_000_777,
 } satisfies ParquetShareScope;
 const storageKey = "parquet-shares:" + scope.key;
 const share: ParquetEmptyShare = {
@@ -61,7 +62,7 @@ function stored(): Record<string, unknown> {
   return JSON.parse(raw) as Record<string, unknown>;
 }
 
-test("share cache: the same fingerprint loads; a changed mtime drops the entry", () => {
+test("share cache: the same fingerprint loads; a changed mtime or ctime drops the entry", () => {
   storage.clear();
   saveParquetShares(scope, [share]);
 
@@ -69,6 +70,10 @@ test("share cache: the same fingerprint loads; a changed mtime drops the entry",
 
   assert.deepEqual(loadParquetShares({ ...scope, mtimeMs: scope.mtimeMs + 1 }), []);
   assert.equal(storage.getItem(storageKey), null, "the stale entry was left in storage");
+
+  saveParquetShares(scope, [share]);
+  assert.deepEqual(loadParquetShares({ ...scope, ctimeMs: scope.ctimeMs + 1 }), []);
+  assert.equal(storage.getItem(storageKey), null, "a same-size same-mtime rewrite stayed cached");
 });
 
 test("share cache: a changed size, a new version and a corrupt blob all miss", () => {

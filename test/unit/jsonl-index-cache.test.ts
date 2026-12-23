@@ -17,6 +17,7 @@ const fingerprint: FileFingerprint = {
   key: "file:///data/events.jsonl",
   size: 4096,
   mtimeMs: 1_700_000_000_000,
+  ctimeMs: 1_700_000_000_123,
 };
 
 test("jsonl index cache: offsets round-trip", async (t) => {
@@ -37,13 +38,16 @@ test("jsonl index cache: an empty file round-trips", async (t) => {
   assert.deepEqual(await cache.get(fingerprint), index);
 });
 
-test("jsonl index cache: changed size or mtime is a miss and removes the entry", async (t) => {
+test("jsonl index cache: changed size, mtime or ctime is a miss and removes the entry", async (t) => {
   const root = await temporaryRoot(t);
   const cache = new JsonlIndexCache(root);
   const index = buildJsonlIndex(new TextEncoder().encode('{"a":1}\n{"a":2}'));
   await cache.set(fingerprint, index);
 
+  assert.equal(await cache.get({ ...fingerprint, ctimeMs: (fingerprint.ctimeMs ?? 0) + 1 }), null);
+  await cache.set(fingerprint, index);
   assert.equal(await cache.get({ ...fingerprint, size: fingerprint.size + 1 }), null);
+  await cache.set(fingerprint, index);
   assert.equal(await cache.get({ ...fingerprint, mtimeMs: fingerprint.mtimeMs + 1 }), null);
   assert.deepEqual(await fsp.readdir(root), []);
 });

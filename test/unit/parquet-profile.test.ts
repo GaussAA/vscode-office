@@ -78,7 +78,8 @@ test("profile: every column of a multi-row-group file is answered from statistic
   assert.equal(name.max, "user-99");
 
   const score = columnOf(profile, "score");
-  assert.equal(score.min, "0");
+  // Writers normalize a zero minimum to negative zero per the Parquet specification.
+  assert.equal(score.min, "-0");
   assert.equal(score.max, "99.9");
 });
 

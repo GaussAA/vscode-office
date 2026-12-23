@@ -4,11 +4,46 @@ import { JSON_MAX_ARRAY_BYTES } from "@/common/jsonPreviewTypes";
 import {
   createJsonPreviewHandlers,
   readJsonSource,
+  readJsonSourceWithCache,
   type JsonSource,
   type JsonSourceReader,
 } from "@/provider/jsonPreviewHandlers";
+import { indexJsonArray, type JsonRecordRange } from "@/service/jsonPreview";
+import { isRawJsonNumber, rawJsonNumberText } from "@/common/losslessJson";
 
 const encode = (text: string) => new TextEncoder().encode(text);
+
+function plainNumbers(value: unknown): unknown {
+  if (isRawJsonNumber(value)) return Number(rawJsonNumberText(value));
+  if (Array.isArray(value)) return value.map(plainNumbers);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, child]) => [
+        key,
+        plainNumbers(child),
+      ]),
+    );
+  }
+  return value;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
+async function waitFor(predicate: () => boolean, message: string): Promise<void> {
+  const deadline = Date.now() + 1000;
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error(message);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
 
 /** A reader that records which of the three reach-the-document calls were actually made. */
 function fakeReader(options: {
@@ -121,8 +156,13 @@ test("source: with no buffer the disk is read, decoded, and is never fromBuffer"
   const { reader, calls } = fakeReader({ disk });
   const source = await readJsonSource(reader);
 
-  assert.deepEqual(source, { text: '[{"id":1}]', byteSize: disk.byteLength, fromBuffer: false });
-  assert.deepEqual(calls, ["openBuffer", "stat", "readFile"]);
+  assert.deepEqual(source, {
+    text: '[{"id":1}]',
+    byteSize: disk.byteLength,
+    fromBuffer: false,
+    origin: "disk",
+  });
+  assert.deepEqual(calls, ["openBuffer", "stat", "readFile", "stat"]);
 });
 
 test("source: a file above the array cap is not read at all", async () => {
@@ -132,7 +172,12 @@ test("source: a file above the array cap is not read at all", async () => {
   });
   const source = await readJsonSource(reader);
 
-  assert.deepEqual(source, { text: "", byteSize: JSON_MAX_ARRAY_BYTES + 1, fromBuffer: false });
+  assert.deepEqual(source, {
+    text: "",
+    byteSize: JSON_MAX_ARRAY_BYTES + 1,
+    fromBuffer: false,
+    origin: "disk",
+  });
   assert.ok(!calls.includes("readFile"), "reading 500 MB just to say too-large is the bug");
 });
 
@@ -152,6 +197,185 @@ test("source: the open buffer is not subject to the disk cap", async () => {
   const source = await readJsonSource(reader);
   assert.equal(source.text, "[1]");
   assert.ok(!calls.includes("stat"));
+});
+
+// -------------------------------------------------- consistent text/fingerprint snapshots
+
+test("snapshot: a stat that changes during the read withholds the fingerprint, cache ranges and write", async () => {
+  const oldText = '[{"v":"old"},{"v":"old2"}]';
+  const newText = '[{"v":"new"}]';
+  const stats = [
+    { size: encode(oldText).byteLength, mtime: 100 },
+    { size: encode(newText).byteLength, mtime: 200 },
+  ];
+  let statCall = 0;
+  const reader: JsonSourceReader = {
+    key: "doc:json",
+    openBuffer: () => undefined,
+    stat: async () => stats[Math.min(statCall++, stats.length - 1)],
+    readFile: async () => encode(oldText),
+  };
+  const cacheCalls: unknown[] = [];
+  const source = await readJsonSourceWithCache(reader, {
+    get: async (fingerprint) => {
+      cacheCalls.push(fingerprint);
+      return [{ start: 0, end: encode(oldText).byteLength }];
+    },
+  });
+
+  assert.equal(source.text, oldText);
+  assert.equal(source.fingerprint, undefined, "old text must not receive the new stat fingerprint");
+  assert.equal(source.records, undefined, "a range lookup with an unverified fingerprint is wrong");
+  assert.deepEqual(cacheCalls, []);
+
+  const stored: unknown[] = [];
+  createJsonPreviewHandlers(
+    {
+      fileName: "data.json",
+      cacheId: "doc:json",
+      read: async () => source,
+      emit: () => {},
+      reportError: () => {},
+      storeRanges: (fingerprint, ranges) => stored.push({ fingerprint, ranges }),
+    },
+    source,
+  );
+  assert.deepEqual(stored, [], "unverified text must not be written under any fingerprint");
+});
+
+test("snapshot: a ctime-only change during the read also withholds the fingerprint", async () => {
+  const text = '[{"v":"same-size"}]';
+  const size = encode(text).byteLength;
+  const stats = [
+    { size, mtime: 100, ctime: 10 },
+    { size, mtime: 100, ctime: 11 },
+  ];
+  let statCall = 0;
+  const source = await readJsonSource({
+    key: "doc:json",
+    openBuffer: () => undefined,
+    stat: async () => stats[Math.min(statCall++, stats.length - 1)],
+    readFile: async () => encode(text),
+  });
+  assert.equal(source.text, text);
+  assert.equal(source.fingerprint, undefined, "restored mtime must not hide a ctime rewrite");
+});
+
+test("snapshot: a clean open buffer is not fingerprinted, cache-looked-up, or stored as disk bytes", async () => {
+  const bufferText = '[{"v":"buffer"}]';
+  const diskText = '[{"v":"disk"}]';
+  const calls: string[] = [];
+  let cacheCalls = 0;
+  const reader: JsonSourceReader = {
+    key: "doc:json",
+    openBuffer: () => ({ text: bufferText, isDirty: false }),
+    stat: async () => {
+      calls.push("stat");
+      return { size: encode(diskText).byteLength, mtime: 1 };
+    },
+    readFile: async () => {
+      calls.push("readFile");
+      return encode(diskText);
+    },
+  };
+  const source = await readJsonSourceWithCache(reader, {
+    get: async () => {
+      cacheCalls++;
+      return [{ start: 1, end: 14 }];
+    },
+  });
+
+  assert.equal(source.text, bufferText);
+  assert.equal(source.fromBuffer, false, "a clean buffer is not unsaved, but it is still a buffer");
+  assert.equal(source.origin, "buffer");
+  assert.equal(source.fingerprint, undefined);
+  assert.equal(source.records, undefined);
+  assert.equal(cacheCalls, 0);
+  assert.deepEqual(calls, [], "the disk is not touched when a clean buffer wins");
+
+  const stored: unknown[] = [];
+  createJsonPreviewHandlers(
+    {
+      fileName: "data.json",
+      cacheId: "doc:json",
+      read: async () => source,
+      emit: () => {},
+      reportError: () => {},
+      storeRanges: (fingerprint, ranges) => stored.push({ fingerprint, ranges }),
+    },
+    source,
+  );
+  assert.deepEqual(stored, [], "a clean buffer must not write ranges under a disk fingerprint");
+});
+
+test("snapshot: after the disk changes, old cached ranges are not applied to the new text", async () => {
+  const oldText = '[{"v":"old"}]';
+  const newText = '[{"v":"new"},{"v":"new2"}]';
+  let disk = {
+    text: oldText,
+    size: encode(oldText).byteLength,
+    mtime: 100,
+  };
+  const reader: JsonSourceReader = {
+    key: "doc:json",
+    openBuffer: () => undefined,
+    stat: async () => ({ size: disk.size, mtime: disk.mtime }),
+    readFile: async () => encode(disk.text),
+  };
+  const cached = new Map<string, JsonRecordRange[]>();
+  const keyOf = (fingerprint: { key: string; size: number; mtimeMs: number }) =>
+    `${fingerprint.key}:${fingerprint.size}:${fingerprint.mtimeMs}`;
+  const cache = {
+    async get(fingerprint: { key: string; size: number; mtimeMs: number }) {
+      return cached.get(keyOf(fingerprint)) ?? null;
+    },
+  };
+  const stored: Array<{
+    fingerprint: { key: string; size: number; mtimeMs: number };
+    ranges: JsonRecordRange[];
+  }> = [];
+  const storeRanges = (
+    fingerprint: { key: string; size: number; mtimeMs: number },
+    ranges: JsonRecordRange[],
+  ) => {
+    stored.push({ fingerprint, ranges });
+    cached.set(keyOf(fingerprint), ranges);
+  };
+  const context = {
+    fileName: "data.json",
+    cacheId: "doc:json",
+    emit: () => {},
+    reportError: () => {},
+    storeRanges,
+  };
+
+  const first = await readJsonSourceWithCache(reader, cache);
+  assert.equal(first.fingerprint?.mtimeMs, 100);
+  assert.equal(first.records, null);
+  createJsonPreviewHandlers({ ...context, read: async () => first }, first);
+  assert.equal(stored.length, 1);
+  assert.deepEqual(stored[0]?.ranges, indexJsonArray(oldText));
+
+  const repeated = await readJsonSourceWithCache(reader, cache);
+  assert.deepEqual(repeated.records, stored[0]?.ranges, "the matching fingerprint gets its ranges");
+
+  disk = { text: newText, size: encode(newText).byteLength, mtime: 200 };
+  const changed = await readJsonSourceWithCache(reader, cache);
+  assert.equal(changed.text, newText);
+  assert.equal(changed.fingerprint?.mtimeMs, 200);
+  assert.equal(
+    changed.records,
+    null,
+    "ranges cached for the old bytes must not match the new bytes",
+  );
+
+  createJsonPreviewHandlers({ ...context, read: async () => changed }, changed);
+  assert.equal(stored.length, 2);
+  assert.equal(stored[1]?.fingerprint.mtimeMs, 200);
+  assert.deepEqual(
+    stored[1]?.ranges.map((range) => newText.slice(range.start, range.end)),
+    ['{"v":"new"}', '{"v":"new2"}'],
+  );
 });
 
 // -------------------------------------------------- the message loop
@@ -208,7 +432,7 @@ test("init: announces the document, and the root entry for a non-array root", ()
   const object = harness(source('{"a":1}'));
   object.handlers.init();
   assert.deepEqual(object.types(), ["jsonInfo", "jsonRoot"]);
-  assert.deepEqual(object.last("jsonRoot").entry.value, { a: 1 });
+  assert.deepEqual(plainNumbers(object.last("jsonRoot").entry.value), { a: 1 });
 });
 
 test("init: the info carries the file name, cache id and the unsaved flag it was opened with", () => {
@@ -301,6 +525,114 @@ test("reload: the new text replaces the session and is announced", async () => {
   assert.equal(h.last("jsonInfo").recordCount, 3, "the reload must re-read, not reuse the index");
 });
 
+test("reload: an older overlapping read cannot replace or dispose the newer session", async () => {
+  const olderRead = deferred<JsonSource>();
+  const newerRead = deferred<JsonSource>();
+  const reads = [olderRead.promise, newerRead.promise];
+  let nextRead = 0;
+  const emitted: Array<{ type: string; payload: any }> = [];
+  const errors: string[] = [];
+  const handlers = createJsonPreviewHandlers(
+    {
+      fileName: "data.json",
+      cacheId: "file:file:///data.json",
+      read: () => reads[nextRead++]!,
+      emit: (type, payload) => emitted.push({ type, payload }),
+      reportError: (message) => errors.push(message),
+    },
+    source('[{"v":"initial"}]'),
+  );
+
+  const olderReload = handlers.reload();
+  const newerReload = handlers.reload();
+  const newerText = `[${Array.from({ length: 50 }, (_, i) => `{"v":"row ${i}"}`).join(",")}]`;
+  newerRead.resolve(source(newerText));
+  await newerReload;
+  const newerSession = handlers.session;
+
+  handlers.search({ requestId: 77, query: "row" });
+  olderRead.resolve(source('[{"v":"stale"}]'));
+  await olderReload;
+  await waitFor(
+    () => emitted.some((message) => message.type === "jsonSearchBatch" && message.payload.done),
+    "the search on the newer session never finished",
+  );
+
+  assert.equal(handlers.session, newerSession, "the stale read must not install its session");
+  assert.equal(handlers.session.text, newerText);
+  assert.equal(emitted.filter((message) => message.type === "jsonInfo").length, 1);
+  const batches = emitted.filter((message) => message.type === "jsonSearchBatch");
+  assert.ok(batches.length > 0, "the stale read must not dispose the newer session");
+  assert.ok(batches.every((message) => message.payload.requestId === 77));
+  assert.deepEqual(errors, []);
+});
+
+test("reload: the latest failed read keeps the old session and a stale success cannot overtake it", async () => {
+  const olderRead = deferred<JsonSource>();
+  const newerRead = deferred<JsonSource>();
+  const reads = [olderRead.promise, newerRead.promise];
+  let nextRead = 0;
+  const emitted: Array<{ type: string; payload: any }> = [];
+  const errors: string[] = [];
+  const handlers = createJsonPreviewHandlers(
+    {
+      fileName: "data.json",
+      cacheId: "file:file:///data.json",
+      read: () => reads[nextRead++]!,
+      emit: (type, payload) => emitted.push({ type, payload }),
+      reportError: (message) => errors.push(message),
+    },
+    source("[1,2]"),
+  );
+  const before = handlers.session;
+
+  const olderReload = handlers.reload();
+  const newerReload = handlers.reload();
+  newerRead.reject(new Error("new read failed"));
+  await newerReload;
+
+  assert.equal(handlers.session, before, "a failed latest read keeps the old session");
+  assert.deepEqual(errors, ["new read failed"]);
+  assert.deepEqual(emitted, []);
+
+  olderRead.resolve(source("[9,8,7]"));
+  await olderReload;
+  assert.equal(handlers.session, before, "the superseded read must not install after the failure");
+  assert.deepEqual(errors, ["new read failed"]);
+  assert.deepEqual(emitted, []);
+});
+
+test("reload: a stale failure does not report over the newer session", async () => {
+  const olderRead = deferred<JsonSource>();
+  const newerRead = deferred<JsonSource>();
+  const reads = [olderRead.promise, newerRead.promise];
+  let nextRead = 0;
+  const emitted: Array<{ type: string; payload: any }> = [];
+  const errors: string[] = [];
+  const handlers = createJsonPreviewHandlers(
+    {
+      fileName: "data.json",
+      cacheId: "file:file:///data.json",
+      read: () => reads[nextRead++]!,
+      emit: (type, payload) => emitted.push({ type, payload }),
+      reportError: (message) => errors.push(message),
+    },
+    source("[1]"),
+  );
+
+  const olderReload = handlers.reload();
+  const newerReload = handlers.reload();
+  newerRead.resolve(source("[1,2,3]"));
+  await newerReload;
+  const newerSession = handlers.session;
+
+  olderRead.reject(new Error("stale read failed"));
+  await olderReload;
+  assert.equal(handlers.session, newerSession);
+  assert.deepEqual(errors, []);
+  assert.equal(emitted.filter((message) => message.type === "jsonInfo").length, 1);
+});
+
 test("reload: file name and cache id are unchanged, so the webview can keep its query", async () => {
   // The webview keeps the search query only when `cacheId` and `rootKind` are the same across
   // two `jsonInfo` messages (JsonPreview.tsx `sameFile` / `sameShape`). The host's half of that
@@ -327,7 +659,7 @@ test("reload: an object root announces its root entry again", async () => {
   const h = harness(source('{"a":1}'), [source('{"a":2}')]);
   await h.handlers.reload();
   assert.deepEqual(h.types(), ["jsonInfo", "jsonRoot"]);
-  assert.deepEqual(h.last("jsonRoot").entry.value, { a: 2 });
+  assert.deepEqual(plainNumbers(h.last("jsonRoot").entry.value), { a: 2 });
 });
 
 test("reload: a failed read keeps the old session, reports once, and emits nothing", async () => {

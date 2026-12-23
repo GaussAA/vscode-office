@@ -66,7 +66,7 @@ export default function ParquetTable({
       ) : filteredEmpty ? (
         <div className="parquet-viewer__no-rows parquet-viewer__no-rows--filtered">
           <span className="codicon codicon-filter" />
-          <span>{filteredEmptyText ?? $t("parquet.filterNoMatch")}</span>
+          <span>{filteredEmptyText ?? $t("parquet.filterFileNoMatch")}</span>
         </div>
       ) : (
         <div

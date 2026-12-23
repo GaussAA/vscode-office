@@ -28,6 +28,8 @@ interface ParquetSchemaProps {
     position: number,
     event?: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean },
   ) => void;
+  /** Toggle one column's membership in "Only selected"; Shift extends from the anchor. */
+  onToggleColumnSelection: (position: number, extend: boolean) => void;
   /** Open the profile panel for this column (mouse on the badge, or `i` on the focused row). */
   onInspectColumn: (column: ParquetColumnInfo) => void;
 }
@@ -51,6 +53,7 @@ export default function ParquetSchema({
   onClearSelection,
   onScanStructured,
   onFocusColumn,
+  onToggleColumnSelection,
   onInspectColumn,
 }: ParquetSchemaProps) {
   const [fieldCursor, setFieldCursor] = useState(0);
@@ -68,6 +71,8 @@ export default function ParquetSchema({
     if (!needle) return all;
     return all.filter(({ column }) => column.name.toLowerCase().includes(needle));
   }, [columns, fieldFilter]);
+  const activeInfo = activeColumn !== null ? columns[activeColumn] : undefined;
+  const profileTarget = activeInfo ?? visibleColumns[fieldCursor]?.column;
 
   // The batch action is about the structured columns that have no value-level answer yet.
   // A silent host shows neither the button nor a badge: no answer, no action.
@@ -149,6 +154,32 @@ export default function ParquetSchema({
           </button>
         )}
       </div>
+      <div className="parquet-viewer__sider-actions parquet-viewer__sider-actions--profile">
+        <button
+          type="button"
+          className="parquet-viewer__profile-button"
+          disabled={!profileTarget}
+          onClick={() => {
+            if (profileTarget) onInspectColumn(profileTarget);
+          }}
+          title={
+            profileTarget
+              ? `${$t("parquet.profileTitle")}: ${profileTarget.name} (i)`
+              : $t("parquet.profileTitle")
+          }
+          aria-label={
+            profileTarget
+              ? `${$t("parquet.profileTitle")}: ${profileTarget.name} (i)`
+              : $t("parquet.profileTitle")
+          }
+        >
+          <span className="codicon codicon-symbol-numeric" aria-hidden="true" />
+          <span className="parquet-viewer__profile-button-label">{$t("parquet.profileTitle")}</span>
+          <kbd className="parquet-viewer__profile-key" aria-hidden="true">
+            i
+          </kbd>
+        </button>
+      </div>
       {showStructuredScan && (
         <button
           type="button"
@@ -171,6 +202,7 @@ export default function ParquetSchema({
       <div
         className="parquet-viewer__list"
         role="listbox"
+        aria-multiselectable="true"
         aria-label={$t("parquet.schema")}
         onKeyDown={(event) => {
           // One tab stop for the whole list: 60 fields used to sit between the search box and
@@ -182,6 +214,13 @@ export default function ParquetSchema({
             End: Infinity,
           };
           const target = visibleColumns[fieldCursor];
+          if (event.key === " " || event.key === "Spacebar") {
+            if (!target) return;
+            event.preventDefault();
+            event.stopPropagation();
+            onToggleColumnSelection(target.position, event.shiftKey);
+            return;
+          }
           const move = keys[event.key];
           if (move === undefined) {
             // `i` inspects the focused field; the row's own activation is still the jump.
@@ -259,7 +298,8 @@ export default function ParquetSchema({
               type="button"
               role="option"
               className={`parquet-viewer__list-item${active ? " parquet-viewer__list-item--active" : ""}${picked ? " parquet-viewer__list-item--picked" : ""}${dimmed ? " parquet-viewer__list-item--dimmed" : ""}`}
-              aria-selected={active}
+              aria-selected={picked}
+              aria-current={active ? "true" : undefined}
               aria-label={summary ? `${label} — ${summary}` : label}
               title={`${column.name} · ${column.type} · ${$t("parquet.selectColumnsHint")}`}
               data-column={column.name}

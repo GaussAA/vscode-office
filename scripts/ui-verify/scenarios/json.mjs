@@ -61,6 +61,51 @@ export default [
         ),
       );
       expect(before.rows >= 1, `no search result rows: ${before.rows}`);
+      // The stub's batches carry JsonArrayAdapter's semantics: `count` is occurrences inside
+      // one record, `matches` is the cumulative occurrence total, and `scanned`/`total` are
+      // character offsets in the whole document (`total` equals byteSize for this ASCII file).
+      const protocol = json(
+        await page.evaluate(`JSON.stringify((() => {
+          const info = window.__bridge.deliveredOf('jsonInfo')[0]?.content ?? null;
+          const batches = window.__bridge.deliveredOf('jsonSearchBatch').map(entry => entry.content);
+          const last = batches[batches.length - 1] ?? null;
+          return {
+            byteSize: info?.byteSize ?? null,
+            records: batches.flatMap(batch => batch.records),
+            final: last ? { scanned: last.scanned, total: last.total, matches: last.matches, done: last.done } : null,
+            counts: [...document.querySelectorAll('.json-search-row__count')].map(n => n.innerText),
+            status: document.querySelector('.jsonl-search-status')?.innerText ?? '',
+            rows: document.querySelectorAll('.json-search-row').length,
+          };
+        })())`),
+      );
+      expect(
+        JSON.stringify(protocol.records.map((record) => [record.index, record.count])) ===
+          JSON.stringify([
+            [0, 2],
+            [3, 2],
+          ]),
+        `alpha occurs twice in records 0 and 3: ${JSON.stringify(protocol.records)}`,
+      );
+      expect(
+        protocol.final?.done === true &&
+          protocol.final.total === protocol.byteSize &&
+          protocol.byteSize > 0 &&
+          protocol.final.scanned === protocol.final.total,
+        `search offsets do not describe the whole document: ${JSON.stringify(protocol.final)} / byteSize ${protocol.byteSize}`,
+      );
+      expect(
+        protocol.final?.matches === 4,
+        `matches must count occurrences, not records: ${JSON.stringify(protocol.final)}`,
+      );
+      expect(
+        JSON.stringify(protocol.counts) === JSON.stringify(["2", "2"]),
+        `per-record rail counts are ${JSON.stringify(protocol.counts)}`,
+      );
+      expect(
+        protocol.rows === 2 && /^2 match/.test(protocol.status),
+        `top status counts matched records, not occurrences: ${protocol.status}`,
+      );
       await page.evaluate(
         `document.querySelector('.json-search-row')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
       );
@@ -76,9 +121,67 @@ export default [
         })`),
       );
       expect(state.index === "[0]", `unexpected selected record: ${state.index}`);
-      expect(state.hits > 0, "no marks in the detail tree");
+      expect(
+        state.hits === protocol.records[0]?.count,
+        `the tree highlighted ${state.hits} occurrences but the rail reported ${protocol.records[0]?.count}`,
+      );
       expect(state.selected > 0, "the matching row was not selected");
       return `${before.rows} result rows, ${state.hits} marks`;
+    },
+  },
+  {
+    name: "json-value-panel-show-full-entry",
+    async run({ page, base }) {
+      await openJson(page, base);
+      const treeReady = await page.waitFor(`!!document.querySelector('.jsonl-detail__tree')`);
+      expect(treeReady, "record 0 never rendered its tree");
+      await page.evaluate(`(() => {
+                const row = [...document.querySelectorAll('.jsonl-detail__tree .ant-tree-treenode')]
+                    .find(node => node.querySelector('.jsonl-val--string'));
+                row?.querySelector('.ant-tree-node-content-wrapper')
+                    ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            })()`);
+      const bar = await page.waitFor(`!!document.querySelector('.jsonl-valuebar__toggle')`);
+      expect(bar, "selecting a string field did not show the value bar");
+      const collapsed = json(
+        await page.evaluate(`JSON.stringify((() => {
+                const toggle = document.querySelector('.jsonl-valuebar__toggle');
+                const label = toggle?.querySelector('.jsonl-valuebar__toggle-label');
+                return {
+                    label: label?.innerText ?? null,
+                    expanded: toggle?.getAttribute('aria-expanded') ?? null,
+                    labelHeight: label?.getBoundingClientRect().height ?? 0,
+                    body: !!document.querySelector('.jsonl-valuebar__body'),
+                };
+            })())`),
+      );
+      expect(
+        collapsed.label === "Show full value" && collapsed.expanded === "false",
+        `JSON collapsed value entry is ${JSON.stringify(collapsed)}`,
+      );
+      expect(collapsed.labelHeight > 0, "the collapsed JSON full-value label is invisible");
+      expect(!collapsed.body, "the JSON value body rendered while collapsed");
+      await page.evaluate(`document.querySelector('.jsonl-valuebar__toggle-label')?.click()`);
+      const opened = await page.waitFor(`!!document.querySelector('.jsonl-valuebar__scroll')`);
+      expect(opened, "the visible JSON Show full value label did not open the panel");
+      const expanded = json(
+        await page.evaluate(`JSON.stringify((() => {
+                const toggle = document.querySelector('.jsonl-valuebar__toggle');
+                const controls = toggle?.getAttribute('aria-controls');
+                return {
+                    expanded: toggle?.getAttribute('aria-expanded') ?? null,
+                    body: controls ? document.getElementById(controls)?.className ?? null : null,
+                    label: toggle?.querySelector('.jsonl-valuebar__toggle-label')?.innerText ?? null,
+                };
+            })())`),
+      );
+      expect(
+        expanded.expanded === "true" &&
+          (expanded.body ?? "").includes("jsonl-valuebar__body") &&
+          expanded.label === "Collapse value",
+        `JSON expanded value entry is ${JSON.stringify(expanded)}`,
+      );
+      return "JSON preview shares the visible collapsed Show full value entry and aria-controls";
     },
   },
   {

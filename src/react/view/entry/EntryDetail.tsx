@@ -79,6 +79,8 @@ export default function EntryDetail({
   /** The selection panel under the tree; collapsed by default so the tree keeps its height. */
   const [valueOpen, setValueOpen] = useState(false);
   const [lastSelectionKey, setLastSelectionKey] = useState("");
+  /** Hooks modal: its contextHolder must render inside ConfigProvider to inherit the theme. */
+  const [modal, modalContextHolder] = Modal.useModal();
   const {
     selection,
     media,
@@ -226,36 +228,37 @@ export default function EntryDetail({
     [],
   );
 
+  const contentTheme = useMemo(
+    () => ({
+      // Expand/collapse is instant on purpose: a 20k-node tree re-flows on every expand and
+      // the frame gate (`jsonl-frames-expand`) treats motion there as a regression.
+      token: {
+        motion: motionEnabled(),
+        motionDurationMid: motionEnabled() ? `${MOTION_BASE_MS / 1000}s` : "0s",
+        motionDurationFast: motionEnabled() ? `${MOTION_FAST_MS / 1000}s` : "0s",
+      },
+    }),
+    [],
+  );
+
   // Opening the value panel flips `valueOpen` in this component. Without this memo, that
   // re-rendered every memoized tree node for a 1.3 MB object just to show a panel; with it,
   // only the panel subtree updates.
   const tree = useMemo(
     () => (
-      <ConfigProvider
-        theme={{
-          // Expand/collapse is instant on purpose: a 20k-node tree re-flows on every expand and
-          // the frame gate (`jsonl-frames-expand`) treats motion there as a regression.
-          token: {
-            motion: motionEnabled(),
-            motionDurationMid: motionEnabled() ? `${MOTION_BASE_MS / 1000}s` : "0s",
-            motionDurationFast: motionEnabled() ? `${MOTION_FAST_MS / 1000}s` : "0s",
-          },
-        }}
-      >
-        <Tree
-          className="jsonl-detail__tree"
-          treeData={treeData}
-          expandedKeys={expandedKeys}
-          onExpand={onExpand}
-          selectedKeys={activeKey ? [activeKey] : []}
-          onSelect={onSelect}
-          loadData={loadData}
-          height={height}
-          itemHeight={ROW_HEIGHT}
-          virtual
-          showIcon={false}
-        />
-      </ConfigProvider>
+      <Tree
+        className="jsonl-detail__tree"
+        treeData={treeData}
+        expandedKeys={expandedKeys}
+        onExpand={onExpand}
+        selectedKeys={activeKey ? [activeKey] : []}
+        onSelect={onSelect}
+        loadData={loadData}
+        height={height}
+        itemHeight={ROW_HEIGHT}
+        virtual
+        showIcon={false}
+      />
     ),
     [treeData, expandedKeys, height, activeKey, onExpand, onSelect, loadData],
   );
@@ -272,7 +275,7 @@ export default function EntryDetail({
   const expandAll = useCallback(() => {
     if (!model) return;
     if (model.count > EXPAND_ALL_CONFIRM) {
-      Modal.confirm({
+      modal.confirm({
         title: $t("jsonl.expandAllConfirmTitle"),
         content: $t("jsonl.expandAllConfirmBody", {
           count: `${model.count}${model.truncated ? "+" : ""}`,
@@ -284,7 +287,7 @@ export default function EntryDetail({
       return;
     }
     setExpanded(model.keys);
-  }, [model]);
+  }, [model, modal]);
 
   const collapseAll = useCallback(() => setExpanded([]), []);
 
@@ -493,12 +496,15 @@ export default function EntryDetail({
   ) : null;
 
   return (
-    <div className="jsonl-detail" tabIndex={-1} onKeyDown={onKeyDown}>
-      {actionsHost ? createPortal(header, actionsHost) : null}
-      <div className="jsonl-detail__body" ref={bodyRef}>
-        {body}
+    <ConfigProvider theme={contentTheme}>
+      <div className="jsonl-detail" tabIndex={-1} onKeyDown={onKeyDown}>
+        {actionsHost ? createPortal(header, actionsHost) : null}
+        <div className="jsonl-detail__body" ref={bodyRef}>
+          {body}
+        </div>
+        {valuePanel}
+        {modalContextHolder}
       </div>
-      {valuePanel}
-    </div>
+    </ConfigProvider>
   );
 }

@@ -25,6 +25,7 @@ const OFFSET_BYTES = 8;
 interface StoredIndexMeta {
   size?: unknown;
   mtimeMs?: unknown;
+  ctimeMs?: unknown;
   lineCount?: unknown;
 }
 
@@ -48,6 +49,7 @@ export class JsonlIndexCache {
     if (
       meta.size !== fingerprint.size ||
       meta.mtimeMs !== fingerprint.mtimeMs ||
+      meta.ctimeMs !== fingerprint.ctimeMs ||
       typeof meta.lineCount !== "number" ||
       !Number.isInteger(meta.lineCount) ||
       meta.lineCount < 0 ||
@@ -94,7 +96,12 @@ export class JsonlIndexCache {
     return this.store.set(
       fingerprint.key,
       JSONL_INDEX_VERSION,
-      { size: fingerprint.size, mtimeMs: fingerprint.mtimeMs, lineCount: index.lineCount },
+      {
+        size: fingerprint.size,
+        mtimeMs: fingerprint.mtimeMs,
+        ctimeMs: fingerprint.ctimeMs,
+        lineCount: index.lineCount,
+      },
       payload,
     );
   }

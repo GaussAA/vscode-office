@@ -15,6 +15,8 @@ interface UseParquetKeyboardOptions {
   selection: ParquetSelection;
   revealCursor: (next: { row: number; col: number } | null) => void;
   fileInfo: ParquetFileInfo | null;
+  /** Absolute positions of the columns rendered in the grid; hidden columns are absent. */
+  visibleColumns: readonly number[];
   visiblePageRows: Record<string, unknown>[];
   rowNumbers: number[];
   displayedPage: number;
@@ -37,6 +39,7 @@ export function useParquetKeyboard({
   selection,
   revealCursor,
   fileInfo,
+  visibleColumns,
   visiblePageRows,
   rowNumbers,
   displayedPage,
@@ -67,7 +70,8 @@ export function useParquetKeyboard({
         metaKey: event.metaKey,
         cursor: cursorRef.current,
         rows: rowNumbers.length,
-        cols: fileInfo.columns.length,
+        cols: visibleColumns.length,
+        columns: visibleColumns,
         page: displayedPage,
         pageCount,
         visibleRows,
@@ -81,7 +85,10 @@ export function useParquetKeyboard({
           return;
         case "inspect": {
           const current = cursorRef.current;
-          const column = current ? fileInfo.columns[current.col] : undefined;
+          const column =
+            current && visibleColumns.includes(current.col)
+              ? fileInfo.columns[current.col]
+              : undefined;
           const row = current ? visiblePageRows[current.row] : undefined;
           const absolute = current ? rowNumbers[current.row] : undefined;
           if (current && row && column && absolute !== undefined) {
@@ -100,7 +107,12 @@ export function useParquetKeyboard({
         case "turn": {
           event.preventDefault();
           if (action.page === displayedPage) return;
-          setPendingCursor({ where: action.where, col: cursorRef.current?.col ?? 0 });
+          const currentCol = cursorRef.current?.col;
+          const pendingCol =
+            currentCol !== undefined && visibleColumns.includes(currentCol)
+              ? currentCol
+              : (visibleColumns[0] ?? 0);
+          setPendingCursor({ where: action.where, col: pendingCol });
           goToDisplayedPage(action.page);
           return;
         }
@@ -133,6 +145,7 @@ export function useParquetKeyboard({
     },
     [
       fileInfo,
+      visibleColumns,
       displayedPage,
       displayedPageCount,
       rowNumbers,

@@ -21,6 +21,7 @@ const fp = {
   key: "file:///a.parquet",
   size: 100,
   mtimeMs: 1,
+  ctimeMs: 5,
 } satisfies ParquetScanFingerprint;
 
 test("scan cache: a hit returns the stored scan and does not run again", async () => {
@@ -40,7 +41,7 @@ test("scan cache: a hit returns the stored scan and does not run again", async (
   assert.equal(cache.get(fp, "name"), first);
 });
 
-test("scan cache: size or mtime invalidates, and the old version is dropped", async () => {
+test("scan cache: size, mtime or ctime invalidates, and the old version is dropped", async () => {
   const cache = new ParquetScanCache();
   await cache.scan(fp, "name", async () => scan("name"));
   assert.equal(cache.fileCount, 1);
@@ -51,7 +52,12 @@ test("scan cache: size or mtime invalidates, and the old version is dropped", as
   assert.ok(cache.get(newer, "name"));
   assert.equal(cache.fileCount, 1, "a changed file replaced its old entry");
 
-  const resized = { ...newer, size: (newer.size ?? 0) + 1 };
+  const ctimeChanged = { ...newer, ctimeMs: (newer.ctimeMs ?? 0) + 1 };
+  await cache.scan(ctimeChanged, "name", async () => scan("name"));
+  assert.equal(cache.get(newer, "name"), undefined, "a same-size same-mtime rewrite must miss");
+  assert.equal(cache.fileCount, 1);
+
+  const resized = { ...ctimeChanged, size: (ctimeChanged.size ?? 0) + 1 };
   await cache.scan(resized, "name", async () => scan("name"));
   assert.equal(cache.get(newer, "name"), undefined);
   assert.ok(cache.get(resized, "name"));

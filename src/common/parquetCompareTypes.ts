@@ -38,7 +38,7 @@ export interface ParquetColumnDiff {
   state: ParquetCompareState;
   left?: ParquetColumnProfile;
   right?: ParquetColumnProfile;
-  /** `right.nullRatio - left.nullRatio`, present only when both sides reported one. */
+  /** `right.nullRatio - left.nullRatio` exactly, present only when both sides reported one. */
   nullRatioDelta?: number;
 }
 

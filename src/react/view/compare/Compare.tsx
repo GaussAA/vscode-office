@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { CheckOutlined, CopyOutlined } from "@ant-design/icons";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   ParquetColumnDiff,
   ParquetCompare,
@@ -29,11 +30,30 @@ const STATE_LABEL: Record<ParquetCompareState, string> = {
   uncomparable: "compare.stateUncomparable",
 };
 
+/**
+ * A percentage with enough significant digits to distinguish footer-stat differences. Six
+ * significant digits keeps ordinary shares tidy (1%, 0.0999%) while a changed row can never be
+ * hidden behind two identical rounded numbers; the delta is printed separately as well.
+ */
+function formatPercentPoints(percent: number): string {
+  if (!Number.isFinite(percent)) return "–";
+  if (percent === 0) return "0%";
+  const significant = 6;
+  const magnitude = Math.floor(Math.log10(Math.abs(percent)));
+  const decimals = Math.max(0, significant - 1 - magnitude);
+  const body =
+    decimals > 20
+      ? percent.toExponential(significant - 1).replace(/\.?0+e/, "e")
+      : percent
+          .toFixed(decimals)
+          .replace(/(\.\d*?)0+$/, "$1")
+          .replace(/\.$/, "");
+  return `${body === "-0" ? "0" : body}%`;
+}
+
 function percentOf(ratio: number | undefined): string {
   if (ratio === undefined) return "–";
-  if (ratio <= 0) return "0%";
-  if (ratio < 0.01) return "<1%";
-  return `${Math.round(ratio * 100)}%`;
+  return formatPercentPoints(ratio * 100);
 }
 
 function rangeOf(min: string | undefined, max: string | undefined): string {
@@ -43,11 +63,10 @@ function rangeOf(min: string | undefined, max: string | undefined): string {
 
 /** Percentage points, signed: a null share moving 2 points is the finding, not the ratio itself. */
 function deltaOf(delta: number | undefined): string {
-  if (delta === undefined) return "";
+  if (delta === undefined || delta === 0) return "";
   const points = delta * 100;
-  // A delta of zero is noise: it would print "(0%)" on every unchanged row of every file.
-  if (Math.abs(points) < 0.05) return "";
-  return `${points > 0 ? "+" : ""}${points.toFixed(1)}%`;
+  if (points === 0) return "";
+  return `${points > 0 ? "+" : ""}${formatPercentPoints(points)}`;
 }
 
 function typeCell(column: ParquetColumnDiff): string {
@@ -60,15 +79,29 @@ function typeCell(column: ParquetColumnDiff): string {
   return column.right?.type ?? "–";
 }
 
+/** Prefer the exact footer count; the percentage is extra precision, not a replacement. */
+function nullSideOf(profile: ParquetColumnDiff["left"]): string {
+  if (!profile) return "–";
+  const count = profile.nullCount === undefined ? undefined : profile.nullCount.toLocaleString();
+  const percent = profile.nullRatio === undefined ? undefined : percentOf(profile.nullRatio);
+  if (count !== undefined && percent !== undefined) return `${count} (${percent})`;
+  return count ?? percent ?? "–";
+}
+
 function nullCell(column: ParquetColumnDiff): string {
-  const left = percentOf(column.left?.nullRatio);
-  const right = percentOf(column.right?.nullRatio);
+  const left = nullSideOf(column.left);
+  const right = nullSideOf(column.right);
   const delta = deltaOf(column.nullRatioDelta);
   return `${left} → ${right}${delta ? ` (${delta})` : ""}`;
 }
 
 function rangeCell(column: ParquetColumnDiff): string {
   return `${rangeOf(column.left?.min, column.left?.max)} → ${rangeOf(column.right?.min, column.right?.max)}`;
+}
+
+/** One tab-separated line per column: the full values, not whatever the viewport wrapped. */
+function rowText(column: ParquetColumnDiff): string {
+  return [column.name, typeCell(column), nullCell(column), rangeCell(column)].join("\t");
 }
 
 function signed(value: number): string {
@@ -79,7 +112,9 @@ export default function Compare() {
   const [compare, setCompare] = useState<ParquetCompare | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [onlyChanged, setOnlyChanged] = useState(false);
+  const [copiedName, setCopiedName] = useState<string | null>(null);
   const request = useRef(new RequestGuard());
+  const copyTimer = useRef(0);
 
   useEffect(() => {
     handler.on("compareData", (payload: ParquetComparePayload | undefined) => {
@@ -96,6 +131,24 @@ export default function Compare() {
       );
     });
     handler.emit("compareReload", { requestId: request.current.issue() });
+  }, []);
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(copyTimer.current);
+    },
+    [],
+  );
+
+  const copyRow = useCallback(async (column: ParquetColumnDiff) => {
+    try {
+      await navigator.clipboard.writeText(rowText(column));
+      setCopiedName(column.name);
+      window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCopiedName(null), 1200);
+    } catch {
+      // clipboard unavailable; ignore
+    }
   }, []);
 
   const groups = useMemo(() => {
@@ -145,6 +198,7 @@ export default function Compare() {
             </span>
           )}
         </p>
+        <p className="compare-scope">{$t("compare.footerOnly")}</p>
         <label className="compare-toggle">
           <input
             type="checkbox"
@@ -162,37 +216,65 @@ export default function Compare() {
             <th scope="col">{$t("compare.type")}</th>
             <th scope="col">{$t("compare.nullShare")}</th>
             <th scope="col">{$t("compare.range")}</th>
-            <th scope="col">{$t("compare.state")}</th>
           </tr>
         </thead>
         {groups.map((group) => (
-          <tbody key={group.state} className="compare-group">
+          <tbody key={group.state} className={`compare-group compare-group--${group.state}`}>
             {/* One heading row per finding, not one table per finding: three copies of the
                 column headers on one screen is noise, not structure. */}
             <tr className="compare-group-head">
-              <th scope="colgroup" colSpan={5} className="compare-group-title">
+              <th scope="colgroup" colSpan={4} className="compare-group-title">
                 {$t(STATE_LABEL[group.state])}
                 <span className="compare-group-count">{group.rows.length}</span>
               </th>
             </tr>
-            {group.rows.map((column) => (
-              <tr
-                key={column.name}
-                className={`compare-row compare-row--${column.state}`}
-                data-state={column.state}
-              >
-                <td className="compare-name">{column.name}</td>
-                <td className="compare-type">{typeCell(column)}</td>
-                <td className="compare-null">{nullCell(column)}</td>
-                <td className="compare-range">{rangeCell(column)}</td>
-                <td className="compare-state">
-                  <span className="compare-badge">{$t(STATE_LABEL[column.state])}</span>
-                </td>
-              </tr>
-            ))}
+            {group.rows.map((column) => {
+              const type = typeCell(column);
+              const nulls = nullCell(column);
+              const range = rangeCell(column);
+              const copied = copiedName === column.name;
+              return (
+                <tr
+                  key={column.name}
+                  className={`compare-row compare-row--${column.state}`}
+                  data-state={column.state}
+                >
+                  <td className="compare-name" title={column.name}>
+                    <div className="compare-name__line">
+                      <span className="compare-name__text">{column.name}</span>
+                      <button
+                        type="button"
+                        className="compare-copy"
+                        aria-label={`${$t("parquet.copyValue")}: ${column.name}`}
+                        title={`${$t("parquet.copyValue")}: ${column.name}`}
+                        onClick={() => void copyRow(column)}
+                      >
+                        {copied ? (
+                          <CheckOutlined aria-hidden="true" />
+                        ) : (
+                          <CopyOutlined aria-hidden="true" />
+                        )}
+                      </button>
+                    </div>
+                  </td>
+                  <td className="compare-type" title={type}>
+                    {type}
+                  </td>
+                  <td className="compare-null" title={nulls}>
+                    {nulls}
+                  </td>
+                  <td className="compare-range" title={range}>
+                    {range}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         ))}
       </table>
+      <p className="compare-copy-live" role="status" aria-live="polite">
+        {copiedName ? $t("common.copied") : ""}
+      </p>
     </main>
   );
 }

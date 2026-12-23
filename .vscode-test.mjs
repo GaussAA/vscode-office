@@ -4,8 +4,8 @@
 // (the webview's DOM) in a plain browser.
 //
 // The order matters: extension.test.cjs starts with the "activation is still lazy" check,
-// so it must run before hostCache.test.cjs, whose before() activates the extension and opens
-// large fixtures. A plain glob is not ordered; list the two suites explicitly.
+// so it must run before hostCache.test.cjs and dataTrust.test.cjs, whose before() activates
+// the extension and opens fixtures. A plain glob is not ordered; list the suites explicitly.
 //
 // Two configurations on purpose. `smoke-stable` is the everyday run; `smoke-min` runs
 // against the oldest VS Code we claim to support, which turns the `engines.vscode` floor
@@ -19,7 +19,11 @@
 // extension runs there. Raising the floor without touching (3) silently stops testing it.
 import { defineConfig } from "@vscode/test-cli";
 
-const files = ["out/test/smoke/extension.test.cjs", "out/test/smoke/hostCache.test.cjs"];
+const files = [
+  "out/test/smoke/extension.test.cjs",
+  "out/test/smoke/hostCache.test.cjs",
+  "out/test/smoke/dataTrust.test.cjs",
+];
 const workspaceFolder = "./test/fixtures/workspace";
 const mocha = {
   ui: "bdd",

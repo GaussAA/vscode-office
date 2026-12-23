@@ -33,6 +33,8 @@ export interface ParquetSearch {
   capped: boolean;
   searchedEmpty: boolean;
   hasCurrentResults: boolean;
+  /** A scan finished for the current query/scope, even when it found zero rows. */
+  hasCurrentResult: boolean;
   runSearch: () => Promise<void>;
   jumpMatch: (direction: 1 | -1) => void;
   cancelSearch: () => void;
@@ -82,6 +84,7 @@ export function useParquetSearch({
   const [capped, setCapped] = useState(false);
   const [searchedEmpty, setSearchedEmpty] = useState(false);
   const [searchedQuery, setSearchedQuery] = useState("");
+  const [resultQuery, setResultQuery] = useState<string | null>(null);
   const lastRequestId = useRef(0);
   const hitSetRef = useRef<ParquetHitSet | null>(null);
   // The host needs the scope that produced the request; a later scope change must not relabel
@@ -101,6 +104,7 @@ export function useParquetSearch({
       setMatchRows(new Set());
       setMatchedColumns(new Set());
       setSearchedEmpty(false);
+      setResultQuery(null);
       setActiveMatch(null);
       hitSetRef.current = null;
       if (clearQuery) setQuery("");
@@ -142,6 +146,7 @@ export function useParquetSearch({
     setMatchRows(new Set());
     setMatchedColumns(new Set());
     setCapped(false);
+    setResultQuery(null);
     if (!info || !needle) {
       setSearching(false);
       setProgress(null);
@@ -192,9 +197,11 @@ export function useParquetSearch({
       if (payload.error) {
         onError(payload.error);
         setSearchedEmpty(false);
+        setResultQuery(searchedQuery);
         return;
       }
       if (payload.cancelled || payload.rows === null) return;
+      setResultQuery(searchedQuery);
       setSearchedEmpty(payload.rows.length === 0);
       const hitSet = new ParquetHitSet(payload.rows, payload.columns, searchedQuery);
       applyHitSet(hitSet, payload.capped, payload.columns);
@@ -223,6 +230,7 @@ export function useParquetSearch({
     lastRequestId.current += 1;
     setSearching(false);
     setProgress(null);
+    setResultQuery(null);
   }, [cancelHostSearch]);
 
   const handleQueryChange = useCallback(
@@ -243,6 +251,7 @@ export function useParquetSearch({
     capped,
     searchedEmpty,
     hasCurrentResults: matchRows.size > 0 && normalizeSearchQuery(query) === searchedQuery,
+    hasCurrentResult: resultQuery !== null && normalizeSearchQuery(query) === resultQuery,
     runSearch,
     jumpMatch,
     cancelSearch,

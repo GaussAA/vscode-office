@@ -15,7 +15,7 @@ import {
   unexpected,
 } from "../helpers.mjs";
 
-/** 18 scenario(s); the runner concatenates these lists. */
+/** 19 scenario(s); the runner concatenates these lists. */
 export default [
   {
     name: "parquet-grid-semantics",
@@ -221,7 +221,7 @@ export default [
                 wrapLeft: document.querySelector('.parquet-viewer__table-wrap')?.getBoundingClientRect().left ?? null,
                 wrapRight: document.querySelector('.parquet-viewer__table-wrap')?.getBoundingClientRect().right ?? null,
                 active: document.querySelectorAll('.parquet-viewer__list-item--active').length,
-                pressed: document.querySelector('.parquet-viewer__list-item--active')?.getAttribute('aria-selected'),
+                current: document.querySelector('.parquet-viewer__list-item--active')?.getAttribute('aria-current'),
                 activeHeader: document.querySelectorAll('.parquet-table th.parquet-viewer__column--active').length,
                 activeCell: document.querySelectorAll('.ant-table-tbody-virtual .ant-table-cell.parquet-viewer__column--active').length,
             })`),
@@ -237,7 +237,7 @@ export default [
       // fail about one run in two while the cell itself was already in view. Visibility is
       // checked against the cell above; the header only has to carry its tint.
       expect(
-        after.active === 1 && after.pressed === "true",
+        after.active === 1 && after.current === "true",
         `schema item not active: ${JSON.stringify(after)}`,
       );
       expect(after.activeHeader >= 1, `target header not tinted: ${JSON.stringify(after)}`);
@@ -1085,6 +1085,31 @@ export default [
         15000,
       );
       expect(highlighted, "the matched cell never got highlighted");
+      // The fake host speaks the real wire shape: matching row indexes, the first matching
+      // column per row, and rowCount/scanned/capped/cancelled for the whole file. `service-c-54`
+      // is the name of 0-based row 54, in column 1.
+      const reply = json(
+        await page.evaluate(`JSON.stringify((() => {
+                const replies = window.__bridge.deliveredOf('parquetSearchData');
+                const last = replies[replies.length - 1]?.content ?? null;
+                return last
+                    ? { rows: last.rows, columns: last.columns, rowCount: last.rowCount, capped: last.capped, cancelled: last.cancelled, scanned: last.scanned }
+                    : null;
+            })())`),
+      );
+      expect(reply !== null, "no parquetSearchData reply reached the webview");
+      expect(
+        JSON.stringify(reply.rows) === JSON.stringify([54]) &&
+          JSON.stringify(reply.columns) === JSON.stringify([1]),
+        `service-c-54 should hit row 54 in the name column: ${JSON.stringify(reply)}`,
+      );
+      expect(
+        reply.rowCount === 300 &&
+          reply.scanned === 300 &&
+          reply.capped === false &&
+          reply.cancelled === false,
+        `search totals do not describe mixed.parquet: ${JSON.stringify(reply)}`,
+      );
       const state = json(
         await page.evaluate(`JSON.stringify({
                 count: document.querySelector('.parquet-viewer__find-count')?.innerText ?? null,
@@ -1504,6 +1529,79 @@ export default [
       );
       expect(all, "clearing the selection did not restore every column");
 
+      // The same selection loop without a mouse: Space toggles, ArrowDown moves the schema
+      // cursor, Shift+Space extends from the anchor. aria-selected now means "picked for Only
+      // selected" while the active column is aria-current, so the two concepts stay distinct.
+      await page.evaluate(`(() => {
+        const items = [...document.querySelectorAll('.parquet-viewer__list-item')];
+        items[0].focus();
+        items[0].dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      })()`);
+      const spacePicked = await page.waitFor(
+        `document.querySelectorAll('.parquet-viewer__list-item[data-selected="true"]').length === 1 &&
+          document.querySelector('.parquet-viewer__list-item[data-selected="true"]')?.getAttribute('aria-selected') === 'true'`,
+        2000,
+      );
+      expect(spacePicked, "Space did not toggle the focused field into the picked set");
+      await page.evaluate(`(() => {
+        document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      })()`);
+      await page.sleep(80);
+      await page.evaluate(`(() => {
+        document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', shiftKey: true, bubbles: true }));
+      })()`);
+      const shiftPicked = await page.waitFor(
+        `document.querySelectorAll('.parquet-viewer__list-item[data-selected="true"]').length === 2 &&
+          document.querySelectorAll('.parquet-viewer__list-item[aria-current="true"]').length === 1`,
+        2000,
+      );
+      expect(shiftPicked, "Shift+Space did not extend the keyboard selection");
+      await page.evaluate(
+        `document.querySelector('.parquet-viewer__only-selected')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
+      );
+      expect(
+        await page.waitFor(
+          `document.querySelectorAll('.ant-table-header th[aria-colindex]').length === 3 &&
+            document.querySelector('.parquet-viewer__table-wrap')?.getAttribute('aria-colcount') === '3'`,
+          3000,
+        ),
+        "keyboard-only selection did not drive Only selected",
+      );
+      await page.evaluate(`(() => {
+        const wrap = document.querySelector('.parquet-viewer__table-wrap');
+        wrap.focus();
+        const press = (key) => wrap.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        // From a cold start: land on the first visible column, walk to the second, then stop
+        // instead of moving into the hidden original column 2.
+        press('ArrowRight');
+        press('ArrowRight');
+        press('ArrowRight');
+      })()`);
+      expect(
+        await page.waitFor(`document.activeElement?.getAttribute('data-cell') === '0:1'`, 3000),
+        "horizontal keyboard cursor walked into a hidden column",
+      );
+      await page.evaluate(
+        `document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`,
+      );
+      expect(
+        await page.waitFor(
+          `/name · row 1/.test(document.querySelector('.parquet-viewer__selection-label')?.innerText ?? '')`,
+          3000,
+        ),
+        "Enter in Only selected inspected a hidden or wrong column",
+      );
+      await page.evaluate(
+        `document.querySelector('.parquet-viewer__clear-selection')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
+      );
+      expect(
+        await page.waitFor(
+          `document.querySelectorAll('.ant-table-header th[aria-colindex]').length === 5`,
+          3000,
+        ),
+        "clearing the keyboard-only selection did not restore every column",
+      );
+
       // Per-file persistence is deliberate: re-open the same document and the view returns.
       await ctrlClick("name");
       await page.evaluate(
@@ -1656,17 +1754,19 @@ export default [
     },
   },
   {
-    name: "parquet-page-filter",
+    name: "parquet-find-rules",
     async run({ page, base }) {
       await openParquet(page, base, "?mixed=1");
-      const before = json(
+      const initial = json(
         await page.evaluate(`JSON.stringify({
-          pageSize: Number(document.querySelector('.parquet-viewer__table-wrap')?.dataset.pageSize ?? 0),
           bar: !!document.querySelector('.parquet-viewer__filterbar'),
+          scopeButtons: document.querySelectorAll('[data-filter-scope]').length,
+          toggle: document.querySelector('[data-only-matching-rows]')?.getAttribute('aria-pressed') ?? null,
         })`),
       );
-      expect(before.bar, "page filter bar is missing");
-      expect(before.pageSize > 2, `page size is ${before.pageSize}`);
+      expect(!initial.bar, "the filter rules builder is permanently visible");
+      expect(initial.scopeButtons === 0, "the removed page/file scope switch is back");
+      expect(initial.toggle === "false", `Only matching rows starts as ${initial.toggle}`);
 
       await page.evaluate(
         `document.querySelector('th[data-col-position="1"] .parquet-viewer__header-filter')?.click()`,
@@ -1674,16 +1774,18 @@ export default [
       await page.sleep(80);
       const opened = json(
         await page.evaluate(`JSON.stringify({
+          bar: !!document.querySelector('.parquet-viewer__filterbar'),
           column: document.querySelector('.parquet-viewer__filter-column')?.value ?? null,
           focused: document.activeElement?.classList.contains('parquet-viewer__filter-input') ?? false,
         })`),
       );
+      expect(opened.bar, "the header funnel did not open the rules builder");
       expect(opened.column === "name", `header funnel selected ${opened.column}`);
       expect(opened.focused, "header funnel did not focus the contains input");
       await page.evaluate(`(() => {
         const input = document.querySelector('.parquet-viewer__filter-input');
         const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-        setter.call(input, 'service-a');
+        setter.call(input, 'service-a-0');
         input.dispatchEvent(new Event('input', { bubbles: true }));
       })()`);
       await page.sleep(60);
@@ -1691,10 +1793,14 @@ export default [
         `document.querySelector('.parquet-viewer__filter-input')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`,
       );
       const filtered = await page.waitFor(
-        `/Showing 1 of \\d+ rows on this page/.test(document.querySelector('.parquet-viewer__filter-count')?.innerText ?? '')`,
-        4000,
+        `/1 matching rows in the whole file/.test(document.querySelector('.parquet-viewer__filter-summary')?.innerText ?? '') &&
+          document.querySelector('[data-only-matching-rows]')?.getAttribute('aria-pressed') === 'true'`,
+        6000,
       );
-      expect(filtered, "name filter did not keep exactly one row");
+      expect(
+        filtered,
+        "the rule did not return one whole-file match and turn Only matching rows on",
+      );
       const state = json(
         await page.evaluate(`JSON.stringify((() => {
           const rows = [...document.querySelectorAll('.parquet-table .ant-table-row')];
@@ -1703,10 +1809,7 @@ export default [
             index: rows[0]?.children[0]?.innerText ?? null,
             name: rows[0]?.children[2]?.innerText ?? null,
             chips: [...document.querySelectorAll('.parquet-viewer__filter-chip')].length,
-            count: document.querySelector('.parquet-viewer__filter-count')?.innerText ?? null,
-            headerActive: !!document.querySelector(
-              'th[data-col-position="1"] .parquet-viewer__header-filter--active',
-            ),
+            headerActive: !!document.querySelector('th[data-col-position="1"] .parquet-viewer__header-filter--active'),
           };
         })())`),
       );
@@ -1731,10 +1834,10 @@ export default [
       await page.sleep(60);
       await page.evaluate(`document.querySelector('.parquet-viewer__filter-add')?.click()`);
       const anded = await page.waitFor(
-        `document.querySelectorAll('.parquet-viewer__filter-chip').length === 2 && /Showing 1 of \\d+ rows on this page/.test(document.querySelector('.parquet-viewer__filter-count')?.innerText ?? '')`,
-        4000,
+        `document.querySelectorAll('.parquet-viewer__filter-chip').length === 2 && /1 matching rows in the whole file/.test(document.querySelector('.parquet-viewer__filter-summary')?.innerText ?? '')`,
+        6000,
       );
-      expect(anded, "second column filter did not AND with the first");
+      expect(anded, "second column rule did not AND with the first");
 
       await page.evaluate(`(() => {
         const chip = [...document.querySelectorAll('.parquet-viewer__filter-chip')]
@@ -1745,7 +1848,7 @@ export default [
         `document.querySelectorAll('.parquet-viewer__filter-chip').length === 1`,
         4000,
       );
-      expect(removed, "removing one filter chip did not work");
+      expect(removed, "removing one rule chip did not work");
 
       await page.evaluate(`(() => {
         const input = document.querySelector('.parquet-viewer__filter-input');
@@ -1756,17 +1859,20 @@ export default [
       await page.sleep(60);
       await page.evaluate(`document.querySelector('.parquet-viewer__filter-add')?.click()`);
       const noMatch = await page.waitFor(
-        `!!document.querySelector('.parquet-viewer__no-rows--filtered')
-          && /Showing 0 of \\d+ rows on this page/.test(document.querySelector('.parquet-viewer__filter-count')?.innerText ?? '')`,
-        4000,
+        `/0 matching rows in the whole file/.test(document.querySelector('.parquet-viewer__filter-summary')?.innerText ?? '') &&
+          /No rows in the file match the filters\\./.test(document.querySelector('.parquet-viewer__no-rows--filtered')?.innerText ?? '')`,
+        8000,
       );
-      expect(noMatch, "a zero-match page filter did not show the empty state");
-      const noMatchRows = await page.evaluate(
-        `document.querySelectorAll('.parquet-table .ant-table-row').length`,
+      expect(noMatch, "a zero-match rules filter did not show the whole-file empty state");
+      expect(
+        (await page.evaluate(
+          `document.querySelectorAll('.parquet-table .ant-table-row').length`,
+        )) === 0,
+        "a zero-match rules filter still rendered rows",
       );
-      expect(noMatchRows === 0, `a zero-match page filter rendered ${noMatchRows} rows`);
 
-      // An explicit row jump clears the page filter so the requested file row is visible.
+      // A row jump cannot show a hidden row: it clears the rules WITH a visible receipt and
+      // closes the builder, rather than silently discarding conditions (ADR-0049).
       await page.evaluate(`(() => {
         const input = document.querySelector('.parquet-viewer__row-jump input');
         const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -1776,13 +1882,59 @@ export default [
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       })()`);
       const clearedByJump = await page.waitFor(
-        `document.querySelectorAll('.parquet-viewer__filter-chip').length === 0
-          && !document.querySelector('.parquet-viewer__filter-count')
-          && !document.querySelector('.parquet-viewer__header-filter--active')`,
-        4000,
+        `document.querySelector('[data-only-matching-rows]')?.getAttribute('aria-pressed') === 'false' &&
+          !document.querySelector('.parquet-viewer__filterbar') &&
+          document.querySelectorAll('.parquet-table .ant-table-row').length > 0 &&
+          (document.body.innerText.includes('Row filters cleared to show the target row.') ||
+            document.querySelector('.ant-message')?.innerText?.includes('cleared') === true)`,
+        6000,
       );
-      expect(clearedByJump, "row jump did not clear the page filter");
-      return "header funnel focuses the filter input; page filter ANDs columns, keeps original row numbers, removes chips and clears on row jump";
+      expect(clearedByJump, "row jump did not visibly clear the rule filter");
+
+      // A search jump has the same conflict: a hidden target row must not be navigated to in
+      // silence. Rebuilding a zero-match rule and then searching makes the search clear the
+      // rules with a visible receipt and turn Only matching rows off.
+      await page.evaluate(`document.querySelector('[data-filter-rules]')?.click()`);
+      expect(
+        await page.waitFor(`!!document.querySelector('.parquet-viewer__filterbar')`, 2000),
+        "the rules builder did not reopen from the top bar",
+      );
+      await page.evaluate(`(() => {
+        const select = document.querySelector('.parquet-viewer__filter-column');
+        select.value = 'name';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        const input = document.querySelector('.parquet-viewer__filter-input');
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(input, 'service-zzz');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        document.querySelector('.parquet-viewer__filter-add')?.click();
+      })()`);
+      expect(
+        await page.waitFor(
+          `document.querySelector('[data-only-matching-rows]')?.getAttribute('aria-pressed') === 'true' &&
+            /0 matching rows in the whole file/.test(document.querySelector('.parquet-viewer__filter-summary')?.innerText ?? '')`,
+          6000,
+        ),
+        "the rebuilt zero-match rule did not turn filtering on",
+      );
+      await page.evaluate(`(() => {
+        const input = document.querySelector('.parquet-viewer__find-input');
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(input, 'service-a-');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        document.querySelector('.parquet-viewer__find-btn')?.click();
+      })()`);
+      expect(
+        await page.waitFor(
+          `document.querySelector('[data-only-matching-rows]')?.getAttribute('aria-pressed') === 'false' &&
+            !document.querySelector('.parquet-viewer__filterbar') &&
+            /1 of 12/.test(document.querySelector('.parquet-viewer__find-state')?.innerText ?? '') &&
+            document.querySelectorAll('.parquet-table .ant-table-row').length > 0`,
+          8000,
+        ),
+        "a search jump did not visibly clear the hiding rule filter",
+      );
+      return "rules open on demand, AND across columns with whole-file counts, empty state, and explicit clear receipt on row jump and search jump";
     },
   },
   {
@@ -1799,44 +1951,49 @@ export default [
     },
   },
   {
-    name: "parquet-whole-file-filter",
+    name: "parquet-find-only-matching-rows",
     async run({ page, base }) {
       await openParquet(page, base, "?mixed=1");
       const size = await pageSize(page);
       expect(size > 2, `page size is ${size}`);
-      const originalPages = Math.ceil(300 / size);
       const expectedMatches = 12; // service-a-0, -26, ... -286
       const expectedPages = new Set(
         Array.from({ length: expectedMatches }, (_, index) => Math.floor((index * 26) / size)),
       ).size;
 
-      await page.evaluate(
-        `document.querySelector('[data-filter-scope="file"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
-      );
-      expect(
-        await page.waitFor(
-          `document.querySelector('[data-filter-scope="file"]')?.getAttribute('aria-pressed') === 'true'`,
-          2000,
-        ),
-        "whole-file scope did not activate",
-      );
       await page.evaluate(`(() => {
-        const select = document.querySelector('.parquet-viewer__filter-column');
-        select.value = 'name';
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-        const input = document.querySelector('.parquet-viewer__filter-input');
+        const input = document.querySelector('.parquet-viewer__find-input');
         const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
         setter.call(input, 'service-a-');
         input.dispatchEvent(new Event('input', { bubbles: true }));
       })()`);
-      await page.sleep(60);
-      await page.evaluate(`document.querySelector('.parquet-viewer__filter-add')?.click()`);
-      const scanned = await page.waitFor(
-        `/12 matching rows in the whole file/.test(document.querySelector('.parquet-viewer__filter-summary')?.innerText ?? '')
-          && document.querySelector('.parquet-viewer__pager-page')?.innerText === 'Page 1 of ${expectedPages}'`,
-        8000,
+      expect(
+        await page.waitFor(
+          `document.querySelector('[data-only-matching-rows]')?.disabled === false`,
+          2000,
+        ),
+        "Only matching rows stayed disabled after typing a query",
       );
-      expect(scanned, "whole-file scan did not report the matches and filtered paging");
+      await page.evaluate(`document.querySelector('[data-only-matching-rows]')?.click()`);
+      expect(
+        await page.waitFor(
+          `document.querySelector('[data-only-matching-rows]')?.getAttribute('aria-pressed') === 'true'`,
+          2000,
+        ),
+        "Only matching rows did not press",
+      );
+      expect(
+        await page.waitFor(
+          `document.querySelector('.parquet-viewer__pager-page')?.innerText === 'Page 1 of ${expectedPages}' &&
+            /1 of 12/.test(document.querySelector('.parquet-viewer__find-state')?.innerText ?? '')`,
+          8000,
+        ),
+        "Only matching rows did not filter to the 12 query hits",
+      );
+      expect(
+        await page.evaluate(`!document.querySelector('.parquet-viewer__filterbar')`),
+        "query-based filtering unexpectedly opened the advanced rules builder",
+      );
       const firstPage = json(
         await page.evaluate(`JSON.stringify((() => {
           const rows = [...document.querySelectorAll('.parquet-table .ant-table-row')];
@@ -1844,22 +2001,15 @@ export default [
             rows: rows.length,
             indexes: rows.map((row) => row.children[0]?.innerText ?? null),
             names: rows.map((row) => row.children[2]?.innerText ?? null),
-            summary: document.querySelector('.parquet-viewer__filter-summary')?.innerText ?? null,
           };
         })())`),
       );
-      expect(firstPage.rows > 0, "whole-file filter rendered no rows on the first matching page");
+      expect(firstPage.rows > 0, "query filtering rendered no rows on the first matching page");
       expect(firstPage.indexes[0] === "1", `first matching row is ${firstPage.indexes[0]}`);
       expect(firstPage.names[0] === "service-a-0", `first matching name is ${firstPage.names[0]}`);
       expect(
         firstPage.names.every((name) => /^service-a-\d+$/.test(name ?? "")),
         `first matching page contains non-matching rows: ${JSON.stringify(firstPage.names)}`,
-      );
-      expect(
-        new RegExp(`Showing ${firstPage.rows} of \\d+ rows on this page`).test(
-          firstPage.summary ?? "",
-        ),
-        `page-local count missing from whole-file summary: ${firstPage.summary}`,
       );
 
       await clickNextPage(page);
@@ -1868,7 +2018,7 @@ export default [
           `document.querySelector('.parquet-viewer__pager-page')?.innerText === 'Page 2 of ${expectedPages}'`,
           4000,
         ),
-        "next filtered page did not advance to page 2",
+        "next matching page did not advance to page 2",
       );
       const secondPage = json(
         await page.evaluate(`JSON.stringify((() => {
@@ -1880,60 +2030,141 @@ export default [
           };
         })())`),
       );
-      expect(secondPage.rows > 0, "second filtered page has no rows");
+      expect(secondPage.rows > 0, "second matching page has no rows");
       expect(
         secondPage.indexes.every((index) => index > size),
-        `second filtered page did not jump past the first original page: ${JSON.stringify(secondPage.indexes)}`,
+        `second matching page did not jump past the first original page: ${JSON.stringify(secondPage.indexes)}`,
       );
       expect(
         secondPage.names.every((name) => /^service-a-\d+$/.test(name ?? "")),
         `second matching page contains non-matching rows: ${JSON.stringify(secondPage.names)}`,
       );
 
-      await page.evaluate(
-        `document.querySelector('.parquet-viewer__filter-chip-remove')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
-      );
-      expect(
-        await page.waitFor(
-          `document.querySelectorAll('.parquet-viewer__filter-chip').length === 0`,
-          2000,
-        ),
-        "filter chip did not clear before zero-match check",
-      );
       await page.evaluate(`(() => {
-        const input = document.querySelector('.parquet-viewer__filter-input');
+        const input = document.querySelector('.parquet-viewer__find-input');
         const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
         setter.call(input, 'service-zzz');
         input.dispatchEvent(new Event('input', { bubbles: true }));
       })()`);
-      await page.sleep(60);
-      await page.evaluate(`document.querySelector('.parquet-viewer__filter-add')?.click()`);
       expect(
         await page.waitFor(
-          `/0 matching rows in the whole file/.test(document.querySelector('.parquet-viewer__filter-summary')?.innerText ?? '')
-            && /No rows in the file match the filters\./.test(document.querySelector('.parquet-viewer__no-rows--filtered')?.innerText ?? '')`,
+          `/0 matches/.test(document.querySelector('.parquet-viewer__find-state')?.innerText ?? '') &&
+            /No rows in the file match the filters\\./.test(document.querySelector('.parquet-viewer__no-rows--filtered')?.innerText ?? '')`,
           8000,
         ),
-        "whole-file zero-match state did not render",
+        "query filtering did not show the zero-match empty state",
       );
       expect(
         (await page.evaluate(
           `document.querySelectorAll('.parquet-table .ant-table-row').length`,
         )) === 0,
-        "whole-file zero-match still rendered rows",
+        "zero-match query filtering still rendered rows",
       );
 
-      await page.evaluate(
-        `document.querySelector('[data-filter-scope="page"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
+      await page.evaluate(`document.querySelector('.parquet-viewer__find-clear')?.click()`);
+      expect(
+        await page.waitFor(
+          `document.querySelector('[data-only-matching-rows]')?.getAttribute('aria-pressed') === 'false' &&
+            document.querySelectorAll('.parquet-table .ant-table-row').length > 0`,
+          4000,
+        ),
+        "clearing the query did not turn Only matching rows off and restore the rows",
+      );
+
+      await page.evaluate(`(() => {
+        const input = document.querySelector('.parquet-viewer__find-input');
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(input, 'service-a-');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      await page.waitFor(
+        `document.querySelector('[data-only-matching-rows]')?.disabled === false`,
+        2000,
+      );
+      await page.evaluate(`document.querySelector('[data-only-matching-rows]')?.click()`);
+      await page.waitFor(
+        `document.querySelector('.parquet-viewer__pager-page')?.innerText === 'Page 1 of ${expectedPages}'`,
+        8000,
+      );
+      await page.evaluate(`document.querySelector('[data-only-matching-rows]')?.click()`);
+      expect(
+        await page.waitFor(
+          `document.querySelector('[data-only-matching-rows]')?.getAttribute('aria-pressed') === 'false' &&
+            document.querySelectorAll('.parquet-table .ant-table-row').length > ${firstPage.rows}`,
+          4000,
+        ),
+        "turning Only matching rows off did not restore the complete page",
+      );
+      return `query-only filtering matched ${expectedMatches} rows across ${expectedPages} matching pages, with zero-match, clear and toggle-off paths`;
+    },
+  },
+  {
+    name: "parquet-find-transient",
+    async run({ page, base }) {
+      await openParquet(page, base, "?mixed=1");
+      const setQuery = (text) =>
+        page.evaluate(`(() => {
+          const input = document.querySelector('.parquet-viewer__find-input');
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+          setter.call(input, ${JSON.stringify(text)});
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+
+      await setQuery("service-a-");
+      await page.waitFor(
+        `document.querySelector('[data-only-matching-rows]')?.disabled === false`,
+        2000,
+      );
+      await page.evaluate(`document.querySelector('[data-only-matching-rows]')?.click()`);
+      expect(
+        await page.waitFor(
+          `document.querySelector('.parquet-viewer__pager-page')?.innerText === 'Page 1 of 12' &&
+            /1 of 12/.test(document.querySelector('.parquet-viewer__find-state')?.innerText ?? '')`,
+          8000,
+        ),
+        "query filtering did not start before the Clear cache check",
+      );
+
+      await page.evaluate(`window.postMessage({ type: 'clearParquetCache', content: {} }, '*')`);
+      expect(
+        await page.waitFor(
+          `document.querySelector('.parquet-viewer__find-input')?.value === '' &&
+            document.querySelector('[data-only-matching-rows]')?.getAttribute('aria-pressed') === 'false' &&
+            document.querySelectorAll('.parquet-table .ant-table-row').length > 1`,
+          20_000,
+        ),
+        "Clear cache left the transient query or Only matching rows behind",
+      );
+
+      await setQuery("service-a-");
+      await page.waitFor(
+        `document.querySelector('[data-only-matching-rows]')?.disabled === false`,
+        2000,
+      );
+      await page.evaluate(`document.querySelector('[data-only-matching-rows]')?.click()`);
+      await page.waitFor(
+        `document.querySelector('.parquet-viewer__pager-page')?.innerText === 'Page 1 of 12'`,
+        8000,
+      );
+      await page.navigate(`${base}/harness-parquet?mixed=1&reopen=1`);
+      expect(
+        await page.waitFor(
+          `!!document.querySelector('.parquet-viewer__cell') &&
+            document.querySelectorAll('.parquet-table .ant-table-row').length > 1`,
+          15_000,
+        ),
+        "the same document did not remount for the transient-state check",
       );
       expect(
         await page.waitFor(
-          `document.querySelector('.parquet-viewer__pager-page')?.innerText === 'Page ${Math.floor(26 / size) + 1} of ${originalPages}'`,
+          `document.querySelector('.parquet-viewer__find-input')?.value === '' &&
+            document.querySelector('[data-only-matching-rows]')?.getAttribute('aria-pressed') === 'false' &&
+            !document.querySelector('.parquet-viewer__filterbar')`,
           3000,
         ),
-        "switching back to page scope did not restore original paging",
+        "the Find query, toggle or rules builder survived reopening the document",
       );
-      return `whole-file filter found ${expectedMatches} rows across ${expectedPages} pages, paged by original matching pages, then restored ${originalPages}-page scope`;
+      return "Clear cache and reopening both reset Find query, Only matching rows and the rules builder";
     },
   },
 ];

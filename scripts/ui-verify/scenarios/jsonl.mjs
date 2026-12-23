@@ -122,7 +122,57 @@ export default [
       );
       expect(/(\d+) match/.test(state.status ?? ""), `unexpected status: ${state.status}`);
       expect(state.hits > 0, "no match highlighting rendered");
-      return `${state.status}, ${state.hits} highlighted runs`;
+      // Same batch semantics as JsonlAdapter: scanned/total are line counts, matches is the
+      // cumulative number of matched lines, and no entry is delivered before the line it is on
+      // has been scanned.
+      const protocol = json(
+        await page.evaluate(`JSON.stringify((() => {
+                const info = window.__bridge.deliveredOf('jsonlInfo')[0]?.content ?? null;
+                const batches = window.__bridge.deliveredOf('jsonlSearchBatch').map(entry => entry.content);
+                return {
+                    lineCount: info?.lineCount ?? null,
+                    batches: batches.map(b => ({
+                        scanned: b.scanned,
+                        total: b.total,
+                        matches: b.matches,
+                        done: b.done,
+                        entries: b.entries.map(entry => entry.index),
+                    })),
+                };
+            })())`),
+      );
+      expect(
+        protocol.lineCount > 0 && protocol.batches.length >= 2,
+        `expected line-counted batches, got ${JSON.stringify(protocol)}`,
+      );
+      let delivered = 0;
+      for (const batch of protocol.batches) {
+        delivered += batch.entries.length;
+        expect(
+          batch.total === protocol.lineCount,
+          `batch total is ${batch.total}, lines ${protocol.lineCount}`,
+        );
+        expect(
+          batch.matches === delivered,
+          `batch matches ${batch.matches} after ${delivered} delivered entries`,
+        );
+        expect(
+          batch.entries.every((index) => index >= 0 && index < batch.scanned),
+          `entries ${JSON.stringify(batch.entries)} arrived before the scanned cursor ${batch.scanned}`,
+        );
+      }
+      const finalBatch = protocol.batches.at(-1);
+      expect(
+        finalBatch.done === true &&
+          finalBatch.scanned === protocol.lineCount &&
+          finalBatch.total === protocol.lineCount,
+        `the final batch did not cover every line: ${JSON.stringify(finalBatch)}`,
+      );
+      expect(
+        state.status?.startsWith(`${delivered} match`) ?? false,
+        `status "${state.status}" does not match ${delivered} delivered entries`,
+      );
+      return `${state.status}, ${state.hits} highlighted runs, ${delivered} entries across ${protocol.batches.length} batches`;
     },
   },
   {
@@ -371,6 +421,298 @@ export default [
       );
       expect(restored, "Escape did not close the panel and restore focus to its toggle");
       return `tree ${collapsed.treePreview} chars, panel 5,000 chars in ${state.chunks} chunks, Enter/Ctrl+C/Escape/expand work`;
+    },
+  },
+  {
+    name: "jsonl-value-panel-show-full-entry",
+    async run({ page, base, press }) {
+      await openJsonl(page, base);
+      await jumpJsonl(page, 14);
+      await page.evaluate(`(() => {
+                const row = [...document.querySelectorAll('.jsonl-detail__tree .ant-tree-treenode')]
+                    .find(node => node.innerText.startsWith('longValue'));
+                row?.querySelector('.ant-tree-node-content-wrapper')
+                    ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            })()`);
+      const bar = await page.waitFor(`!!document.querySelector('.jsonl-valuebar__toggle')`);
+      expect(bar, "selecting a string row did not show the value bar");
+      const collapsed = json(
+        await page.evaluate(`JSON.stringify((() => {
+                const toggle = document.querySelector('.jsonl-valuebar__toggle');
+                const label = toggle?.querySelector('.jsonl-valuebar__toggle-label');
+                const rect = label?.getBoundingClientRect();
+                return {
+                    tag: toggle?.tagName ?? null,
+                    ariaExpanded: toggle?.getAttribute('aria-expanded') ?? null,
+                    ariaControls: toggle?.getAttribute('aria-controls') ?? null,
+                    ariaLabel: toggle?.getAttribute('aria-label') ?? null,
+                    label: label?.innerText ?? null,
+                    labelVisible: !!rect && rect.width > 0 && rect.height > 0
+                        && rect.left >= -1 && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1,
+                    expandButton: !!document.querySelector('.jsonl-valuebar__expand'),
+                    body: !!document.querySelector('.jsonl-valuebar__body'),
+                };
+            })())`),
+      );
+      // Collapsed: the full-value entry is a visible text button, not just an 11px chevron.
+      expect(
+        collapsed.tag === "BUTTON" && collapsed.ariaExpanded === "false",
+        `collapsed toggle is ${JSON.stringify(collapsed)}`,
+      );
+      expect(
+        collapsed.ariaLabel === "Show full value" && collapsed.label === "Show full value",
+        `visible/accessible collapsed names are ${JSON.stringify([collapsed.label, collapsed.ariaLabel])}`,
+      );
+      expect(collapsed.labelVisible, "the collapsed Show full value label is not visible");
+      expect(
+        !collapsed.body && !collapsed.expandButton,
+        "the panel body or its Expand button rendered while collapsed",
+      );
+      expect(
+        collapsed.ariaControls === null,
+        `collapsed toggle still points aria-controls at ${collapsed.ariaControls}`,
+      );
+
+      // A real Tab traversal reaches the visible button in its collapsed state.
+      await page.evaluate(`(() => {
+                document.activeElement?.blur?.();
+                document.body.focus?.();
+            })()`);
+      let focused = false;
+      for (let step = 0; step < 25 && !focused; step++) {
+        await press("Tab");
+        focused = await page.evaluate(
+          `document.activeElement?.classList.contains('jsonl-valuebar__toggle') === true`,
+        );
+      }
+      expect(focused, "Tab never reached the visible Show full value button");
+
+      // Clicking the visible label opens the same panel the whole-row hotspot opens.
+      await page.evaluate(`document.querySelector('.jsonl-valuebar__toggle-label')?.click()`);
+      const opened = await page.waitFor(`!!document.querySelector('.jsonl-valuebar__body')`);
+      expect(opened, "clicking the Show full value label did not open the panel");
+      const expanded = json(
+        await page.evaluate(`JSON.stringify((() => {
+                const toggle = document.querySelector('.jsonl-valuebar__toggle');
+                const label = toggle?.querySelector('.jsonl-valuebar__toggle-label');
+                const controls = toggle?.getAttribute('aria-controls');
+                const body = controls ? document.getElementById(controls) : null;
+                const buttons = [...document.querySelectorAll('button')];
+                const expand = document.querySelector('.jsonl-valuebar__expand');
+                return {
+                    ariaExpanded: toggle?.getAttribute('aria-expanded') ?? null,
+                    controls: controls ?? null,
+                    bodyClass: body?.className ?? null,
+                    label: label?.innerText ?? null,
+                    expandLabel: expand?.innerText ?? null,
+                    expandCount: buttons.filter(b => b.innerText.trim() === 'Expand').length,
+                    showCount: buttons.filter(b => b.innerText.trim() === 'Show full value'
+                        || b.getAttribute('aria-label') === 'Show full value').length,
+                };
+            })())`),
+      );
+      expect(expanded.ariaExpanded === "true", "aria-expanded did not become true");
+      expect(
+        !!expanded.controls && (expanded.bodyClass ?? "").includes("jsonl-valuebar__body"),
+        `aria-controls ${expanded.controls} does not resolve to the value body (${expanded.bodyClass})`,
+      );
+      expect(expanded.label === "Collapse value", `expanded toggle text is ${expanded.label}`);
+      // No duplicate, conflicting entry points once the panel is open: the row says Collapse
+      // value and only the one Expand (height) button remains.
+      expect(
+        expanded.expandCount === 1 && expanded.expandLabel === "Expand",
+        `expanded panel has ${expanded.expandCount} Expand buttons (${expanded.expandLabel})`,
+      );
+      expect(expanded.showCount === 0, "the expanded panel still advertises Show full value");
+      return "collapsed Show full value label is visible, Tab-reachable and opens the panel; aria-controls resolves; no duplicate action when open";
+    },
+  },
+  {
+    name: "jsonl-expand-all-confirm-theme",
+    async run({ page, base }) {
+      await openJsonl(page, base, "dark", "&wide=60");
+      await jumpJsonl(page, 1);
+      const ready = await page.waitFor(
+        `!!document.querySelector('.jsonl-detail__tree') && [...document.querySelectorAll('.jsonl-bottombar .ant-btn')].some(b => b.innerText.trim() === 'Collapse all')`,
+      );
+      expect(ready, "the wide entry did not render its actions");
+      await page.evaluate(
+        `[...document.querySelectorAll('.jsonl-bottombar .ant-btn')].find(b => b.innerText.trim() === 'Collapse all')?.click()`,
+      );
+      const collapsed = await page.waitFor(
+        `document.querySelectorAll('.jsonl-detail__tree .ant-tree-switcher_open').length === 0`,
+      );
+      expect(collapsed, "Collapse all left nodes open");
+      await page.evaluate(
+        `[...document.querySelectorAll('.jsonl-bottombar .ant-btn')].find(b => b.innerText.trim() === 'Expand all')?.click()`,
+      );
+      const shown = await page.waitFor(`!!document.querySelector('.ant-modal-confirm')`);
+      expect(shown, "Expand all on a 6,060-node entry did not ask for confirmation");
+      const modal = json(
+        await page.evaluate(`JSON.stringify({
+                title: (document.querySelector('.ant-modal-confirm-title') ?? document.querySelector('.ant-modal-title'))?.innerText ?? null,
+                body: document.querySelector('.ant-modal-confirm-content')?.innerText ?? null,
+                buttons: [...document.querySelectorAll('.ant-modal-confirm-btns button')].map(b => b.innerText.trim()),
+                background: getComputedStyle(document.querySelector('.ant-modal-confirm .ant-modal-container')).backgroundColor,
+            })`),
+      );
+      expect(
+        modal.title === "Expand every node?",
+        `confirm title is ${JSON.stringify(modal.title)}`,
+      );
+      expect(
+        (modal.body ?? "").includes("6060 nodes"),
+        `confirm body is ${JSON.stringify(modal.body)}`,
+      );
+      expect(
+        modal.buttons.includes("Cancel") && modal.buttons.includes("Expand all"),
+        `confirm buttons are ${JSON.stringify(modal.buttons)}`,
+      );
+      // A static Modal.confirm renders outside ConfigProvider and paints the default light
+      // surface. Inside it, the dark viewer's elevated token (#202020) applies.
+      expect(
+        modal.background === "rgb(32, 32, 32)",
+        `confirm dialog surface is ${modal.background}, not the dark viewer's themed rgb(32, 32, 32)`,
+      );
+      // Cancel closes without changing the expansion.
+      await page.evaluate(
+        `[...document.querySelectorAll('.ant-modal-confirm-btns button')].find(b => b.innerText.trim() === 'Cancel')?.click()`,
+      );
+      const closed = await page.waitFor(`!document.querySelector('.ant-modal-confirm')`);
+      expect(closed, "Cancel did not close the confirmation");
+      await page.sleep(120);
+      const afterCancel = await page.evaluate(
+        `document.querySelectorAll('.jsonl-detail__tree .ant-tree-switcher_open').length`,
+      );
+      expect(afterCancel === 0, `Cancel still expanded ${afterCancel} nodes`);
+      // OK applies the expansion.
+      await page.evaluate(
+        `[...document.querySelectorAll('.jsonl-bottombar .ant-btn')].find(b => b.innerText.trim() === 'Expand all')?.click()`,
+      );
+      const again = await page.waitFor(`!!document.querySelector('.ant-modal-confirm')`);
+      expect(again, "the confirmation did not reappear for the confirm path");
+      await page.evaluate(
+        `[...document.querySelectorAll('.ant-modal-confirm-btns button')].find(b => b.innerText.trim() === 'Expand all')?.click()`,
+      );
+      const expanded = await page.waitFor(
+        `!document.querySelector('.ant-modal-confirm') && document.querySelectorAll('.jsonl-detail__tree .ant-tree-switcher_open').length > 0`,
+      );
+      expect(expanded, "confirming Expand all did not expand the tree");
+      return `6,060-node confirm dialog themed ${modal.background}; Cancel leaves the tree collapsed, OK expands it`;
+    },
+  },
+  {
+    name: "jsonl-bottom-actions-wrap-narrow-german",
+    async run({ page, base, setViewport }) {
+      await setViewport(700, 700);
+      await openJsonl(page, base, "dark", "&lang=de");
+      // The jump helper looks for the English "Go" label, so open entry 1 from the directory.
+      await page.evaluate(`(() => {
+                const row = [...document.querySelectorAll('.jsonl-index__tree .ant-tree-treenode')]
+                    .find(node => node.querySelector('.jsonl-lineno')?.innerText.trim() === '1');
+                row?.querySelector('.ant-tree-node-content-wrapper')
+                    ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            })()`);
+      const loaded = await page.waitFor(
+        `document.querySelector('.jsonl-detail__index')?.innerText.trim() === 'L1' && !!document.querySelector('.jsonl-detail__tree')`,
+      );
+      expect(loaded, "the German viewer never opened entry 1");
+      const ready = await page.waitFor(
+        `!!document.querySelector('.jsonl-bottombar .jsonl-detail__header')`,
+      );
+      expect(ready, "bottom actions are missing");
+      // Select a scalar leaf so the collapsed value panel has to fit the narrow pane too.
+      await page.evaluate(`(() => {
+                const row = [...document.querySelectorAll('.jsonl-detail__tree .ant-tree-treenode')]
+                    .find(node => node.innerText.trim().startsWith('name'));
+                row?.querySelector('.ant-tree-node-content-wrapper')
+                    ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            })()`);
+      const barShown = await page.waitFor(`!!document.querySelector('.jsonl-valuebar__toggle')`);
+      expect(barShown, "selecting a field did not render the value panel");
+      const readLayout = `JSON.stringify((() => {
+                const header = document.querySelector('.jsonl-bottombar .jsonl-detail__header');
+                const bar = document.querySelector('.jsonl-bottombar');
+                const headerRect = header.getBoundingClientRect();
+                const rects = [...document.querySelectorAll('.jsonl-bottombar .ant-btn, .jsonl-bottombar .ant-segmented-item')].map(control => {
+                    const rect = control.getBoundingClientRect();
+                    return {
+                        text: control.innerText.trim(),
+                        left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom,
+                        scrollWidth: control.scrollWidth, clientWidth: control.clientWidth,
+                        scrollHeight: control.scrollHeight, clientHeight: control.clientHeight,
+                    };
+                });
+                const toggle = document.querySelector('.jsonl-valuebar__toggle');
+                const label = document.querySelector('.jsonl-valuebar__toggle-label');
+                const labelRect = label?.getBoundingClientRect();
+                const toggleRect = toggle?.getBoundingClientRect();
+                return {
+                    labels: rects.map(r => r.text),
+                    offscreen: rects.filter(r => r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1),
+                    escaped: rects.filter(r => r.top < headerRect.top - 1 || r.bottom > headerRect.bottom + 1),
+                    clipped: rects.filter(r => r.scrollWidth > r.clientWidth + 1 || r.scrollHeight > r.clientHeight + 1),
+                    rows: new Set(rects.map(r => Math.round((r.top + r.bottom) / 2))).size,
+                    headerHeight: headerRect.height,
+                    headerOverflow: header.scrollWidth - header.clientWidth,
+                    barOverflow: bar.scrollWidth - bar.clientWidth,
+                    barHeight: bar.getBoundingClientRect().height,
+                    valueLabel: label?.innerText ?? null,
+                    valueLabelVisible: !!labelRect && labelRect.width > 0 && labelRect.height > 0
+                        && labelRect.left >= -1 && labelRect.right <= innerWidth + 1,
+                    valueRowFits: !!toggleRect && toggleRect.right <= innerWidth + 1
+                        && toggle.scrollWidth <= toggle.clientWidth + 1,
+                };
+            })())`;
+      const layouts = {};
+      for (const width of [700, 480]) {
+        await setViewport(width, 700);
+        await page.sleep(160);
+        const state = json(await page.evaluate(readLayout));
+        layouts[width] = state;
+        for (const required of [
+          "Alle aufklappen",
+          "Alle einklappen",
+          "Wert kopieren",
+          "Pfad kopieren",
+          "Baum",
+          "Roh",
+        ]) {
+          expect(
+            state.labels.includes(required),
+            `missing core action ${required} at ${width}px: ${JSON.stringify(state.labels)}`,
+          );
+        }
+        expect(
+          state.offscreen.length === 0,
+          `actions outside the ${width}px window: ${JSON.stringify(state.offscreen)}`,
+        );
+        expect(
+          state.clipped.length === 0,
+          `actions with clipped text at ${width}px: ${JSON.stringify(state.clipped)}`,
+        );
+        expect(
+          state.escaped.length === 0,
+          `actions escaped the header box at ${width}px: ${JSON.stringify(state.escaped)}`,
+        );
+        expect(
+          state.headerOverflow <= 1 && state.barOverflow <= 1,
+          `overflow at ${width}px: header=${state.headerOverflow} bar=${state.barOverflow}`,
+        );
+        expect(state.barHeight >= 44, `bottom bar height at ${width}px is ${state.barHeight}`);
+        expect(
+          state.valueLabel === "Vollständigen Wert anzeigen",
+          `collapsed value label at ${width}px is ${JSON.stringify(state.valueLabel)}`,
+        );
+        expect(state.valueLabelVisible, `the visible full-value label is cut off at ${width}px`);
+        expect(state.valueRowFits, `the collapsed value row overflows at ${width}px`);
+      }
+      const narrow = layouts[480];
+      expect(
+        narrow.rows >= 2 && narrow.headerHeight > 40,
+        `German actions did not wrap at 480px (${narrow.rows} rows, header ${narrow.headerHeight}px)`,
+      );
+      return `German core actions: ${layouts[700].rows} row at 700px, ${narrow.rows} rows (header ${narrow.headerHeight}px) at 480px; "${narrow.valueLabel}" stays visible`;
     },
   },
   {

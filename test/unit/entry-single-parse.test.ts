@@ -2,7 +2,9 @@
  * One classification, one parse, one byte-size algorithm.
  *
  * Every JSON record and every root went through `classifyEntry` and then parsed or encoded
- * again on its own. These tests count the calls to `JSON.parse` and `TextEncoder.encode`.
+ * again on its own. These tests count the calls to native `JSON.parse` and
+ * `TextEncoder.encode`. Valid JSON now goes through the lossless parser (zero native
+ * `JSON.parse` calls); native `JSON.parse` is only the error oracle on invalid input.
  */
 import { strict as assert } from "node:assert";
 import { mock, test } from "node:test";
@@ -18,7 +20,7 @@ function session(text: string): JsonPreviewSession {
   return new JsonPreviewSession(text, utf8ByteSize(text), "data.json", "demo:json", false);
 }
 
-/** Run `work` and report how many times JSON.parse and TextEncoder#encode were called. */
+/** Run `work` and report how many times native JSON.parse and TextEncoder#encode were called. */
 function countCalls<T>(work: () => T): { result: T; parses: number; encodes: number } {
   const parse = mock.method(JSON, "parse");
   const encode = mock.method(TextEncoder.prototype, "encode");
@@ -34,17 +36,17 @@ function countCalls<T>(work: () => T): { result: T; parses: number; encodes: num
 const RECORD = '{"id":"a","tags":["x","y"]}';
 const RANGE = { start: 0, end: RECORD.length };
 
-test("detail: a record is parsed exactly once and never encoded", () => {
+test("detail: a record uses the lossless parser, never native JSON.parse, and is never encoded", () => {
   const { result, parses, encodes } = countCalls(() => readJsonRecordDetail(RECORD, RANGE, 0));
   assert.equal(result.kind, "value");
-  assert.equal(parses, 1);
+  assert.equal(parses, 0);
   assert.equal(encodes, 0);
 });
 
-test("summary: a record is parsed exactly once and never encoded", () => {
+test("summary: a record uses the lossless parser, never native JSON.parse, and is never encoded", () => {
   const { result, parses, encodes } = countCalls(() => readJsonRecordSummary(RECORD, RANGE, 0));
   assert.equal(result.kind, "value");
-  assert.equal(parses, 1);
+  assert.equal(parses, 0);
   assert.equal(encodes, 0);
 });
 
@@ -68,7 +70,7 @@ test("detail and summary: an invalid record is parsed once, a too-large one not 
   assert.equal(summary.encodes, 0);
 });
 
-test("root: an object or scalar root is parsed exactly once, with no encoding", () => {
+test("root: object and scalar roots use the lossless parser, with no encoding", () => {
   for (const [text, kind] of [
     ['{"a":1,"b":[2]}', "object"],
     ["true", "scalar"],
@@ -78,7 +80,7 @@ test("root: an object or scalar root is parsed exactly once, with no encoding", 
     // `session()` measures the document itself with utf8ByteSize, which must not encode.
     assert.equal(result.info.rootKind, kind, text);
     assert.equal(result.rootEntry?.kind, "value", text);
-    assert.equal(parses, 1, `${text}: parses`);
+    assert.equal(parses, 0, `${text}: native parses`);
     assert.equal(encodes, 0, `${text}: encodes`);
   }
 });

@@ -26,15 +26,19 @@
 .parquet-viewer__profile-head {
   display: flex;
   flex: 0 0 auto;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  row-gap: 4px;
   min-width: 0;
 }
 
 .parquet-viewer__profile-name {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   color: var(--pv-fg);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -47,8 +51,15 @@
   flex-shrink: 0;
   color: var(--pv-muted);
   font-family: var(--pv-mono);
-  font-size: 9.5px;
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
+}
+
+.parquet-viewer__profile-range {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .parquet-viewer__profile-close {
@@ -76,10 +87,9 @@
 .parquet-viewer__profile-value {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
   color: var(--pv-fg);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .parquet-viewer__profile-count {
@@ -91,7 +101,7 @@
 .parquet-viewer__profile-note {
   margin: 0;
   color: var(--pv-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 

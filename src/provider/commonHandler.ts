@@ -8,6 +8,9 @@ import {
   isVirtualUri,
 } from "@/provider/handlers/officeContent";
 
+/** A write often emits several watcher events; wait for a quiet gap before reopening. */
+const FILE_CHANGE_DEBOUNCE_MS = 150;
+
 /**
  * The messages every viewer answers the same way: lifecycle, the escape hatches, and the
  * external-link filter.
@@ -22,15 +25,45 @@ export function handleCommonEvent(
 ) {
   // One-shot: the first successful open may clear; a later fileChange must not clear again.
   let clearCache = options.clearCache === true;
+  let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Bumped for every send; a slow older send must not emit an `open` after a newer one. */
+  let sendGeneration = 0;
 
   const send = async () => {
+    if (reloadTimer !== undefined) {
+      clearTimeout(reloadTimer);
+      reloadTimer = undefined;
+    }
+    const generation = ++sendGeneration;
     const sendClear = clearCache;
     clearCache = false;
+    // `officeContent` only calls `emit`; drop a late emit from a superseded read instead of
+    // letting it overwrite the newer `open` payload (relevant for virtual documents, where the
+    // host reads the whole file before emitting).
+    const guarded = new Proxy(handler, {
+      get(target, property) {
+        if (property === "emit") {
+          return (type: string, payload?: unknown) => {
+            if (generation !== sendGeneration) return target;
+            return target.emit(type, payload);
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
     if (isVirtualUri(uri)) {
-      void emitVirtualOfficeOpen(handler, uri, { clearCache: sendClear });
+      await emitVirtualOfficeOpen(guarded, uri, { clearCache: sendClear });
       return;
     }
-    await emitFileOfficeOpen(handler, uri, handler.panel.webview, { clearCache: sendClear });
+    await emitFileOfficeOpen(guarded, uri, handler.panel.webview, { clearCache: sendClear });
+  };
+  const scheduleReload = () => {
+    if (reloadTimer !== undefined) clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(() => {
+      reloadTimer = undefined;
+      void send();
+    }, FILE_CHANGE_DEBOUNCE_MS);
   };
   const events = handler.on("editInVSCode", (full: boolean) => {
     const side = full ? vscode.ViewColumn.Active : vscode.ViewColumn.Beside;
@@ -41,7 +74,7 @@ export function handleCommonEvent(
       void send();
     })
     .on("fileChange", () => {
-      void send();
+      scheduleReload();
     })
     .on("openForce", async () => {
       // The webview's size guard said "open anyway". A `file:` document is fetched by the
@@ -73,5 +106,11 @@ export function handleCommonEvent(
     // The file watcher and the message channel belong to `Handler.bind`, which closes them when
     // the panel is disposed. Nothing is kept per document here, so this only keeps the event
     // name documented for anyone adding per-document state later.
-    .on("dispose", () => {});
+    .on("dispose", () => {
+      if (reloadTimer !== undefined) {
+        clearTimeout(reloadTimer);
+        reloadTimer = undefined;
+      }
+      sendGeneration += 1;
+    });
 }

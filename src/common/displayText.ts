@@ -11,9 +11,14 @@
  * JSONL viewers already showed. `null`/`undefined` render as the empty string: every caller
  * puts this straight into a table cell.
  */
+import { isRawJsonNumber, rawJsonNumberText } from "@/common/losslessJson";
+
 export function toDisplayText(value: unknown): string {
   if (value == null) {
     return "";
+  }
+  if (isRawJsonNumber(value)) {
+    return rawJsonNumberText(value);
   }
   if (typeof value === "string") {
     return value;

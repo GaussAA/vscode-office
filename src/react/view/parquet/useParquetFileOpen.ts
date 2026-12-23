@@ -38,9 +38,12 @@ export type ParquetOpenPayload = Pick<OfficeOpenMessage, "path" | "buffer" | "bu
   size?: number;
   documentCacheId?: string;
   mtimeMs?: number;
+  ctimeMs?: number;
   tooLarge?: boolean;
   /** Clear parquet-derived caches before this document loads (Clear cache with no view open). */
   clearCache?: boolean;
+  /** The host could not read the document; surfaced instead of a generic parse failure. */
+  error?: string;
 };
 
 export interface ParquetTooLarge {
@@ -78,6 +81,10 @@ interface UseParquetFileOpenOptions {
   resetSearch: (clearQuery?: boolean) => void;
   resetRowFilters: () => void;
   restoreRowFilters: (filters: ParquetColumnFilter[]) => void;
+  /** Snapshot the live advanced rules before a same-document reload resets the hook. */
+  getRowFilters: () => ParquetColumnFilter[];
+  /** Drop the transient Find mode on a new document; a same-document reload keeps it. */
+  resetFindMode: () => void;
 }
 
 /**
@@ -115,6 +122,8 @@ export function useParquetFileOpen(options: UseParquetFileOpenOptions) {
     resetSearch,
     resetRowFilters,
     restoreRowFilters,
+    getRowFilters,
+    resetFindMode,
   } = options;
 
   const [loading, setLoading] = useState(false);
@@ -125,9 +134,17 @@ export function useParquetFileOpen(options: UseParquetFileOpenOptions) {
   /** True once the user answered "open anyway": the retry must not be gated again. */
   const forcedRef = useRef(false);
   const lastPathRef = useRef<string | undefined>(undefined);
+  /** Last path that actually opened, so a repeated open for it is a reload. */
+  const loadedPathRef = useRef<string | undefined>(undefined);
+  /** Every open invalidates older reads; only the newest generation may touch the view. */
+  const loadGenerationRef = useRef(0);
 
   const loadParquet = useCallback(
-    async (payload: ParquetOpenPayload) => {
+    async (payload: ParquetOpenPayload, handshake: { generation: number; reload: boolean }) => {
+      const { generation, reload } = handshake;
+      const isCurrent = () => generation === loadGenerationRef.current;
+      const reloadRules = reload ? getRowFilters() : [];
+      if (!reload) resetFindMode();
       if (payload.clearCache) {
         // The command ran while no parquet view was open; this is the first chance to reach
         // localStorage. Clear before the reset below so no old share/layout can be painted.
@@ -147,7 +164,9 @@ export function useParquetFileOpen(options: UseParquetFileOpenOptions) {
       clearSelection();
       setActiveColumn(null);
       clearPin();
-      resetSearch(true);
+      // A reload drops stale hits (they describe the old bytes) but keeps the query text so
+      // the reader can rerun it. A first open still starts from an empty query.
+      resetSearch(!reload);
       // Clear the UI scope before resetting the page, otherwise the reset would be persisted
       // against the document we are leaving.
       setDocumentKey(undefined);
@@ -157,6 +176,7 @@ export function useParquetFileOpen(options: UseParquetFileOpenOptions) {
       setDetailHeight(DETAIL_HEIGHT_DEFAULT);
       setDetailMediaRatio(DETAIL_MEDIA_RATIO_DEFAULT);
       try {
+        if (payload.error) throw new Error(payload.error);
         // Files arrive either as an inline base64 payload (virtual documents) or as a
         // fetchable URI. For URIs we probe Range support so hyparquet pulls only the
         // footer and the pages it needs, instead of the whole file.
@@ -164,6 +184,9 @@ export function useParquetFileOpen(options: UseParquetFileOpenOptions) {
           payload.bufferBase64 || payload.buffer?.length
             ? await openParquetFile(arrayBufferFromPayload(payload))
             : await openParquetFile((await openParquetSource(payload.path ?? "")).file);
+        // The source read is async: a newer open may have replaced this one while it ran.
+        // Its reader/metadata belong to a generation the view no longer shows.
+        if (!isCurrent()) return;
         const oversized = findOversizedDictionary(info.metadata);
         if (oversized) {
           const mib = Math.round(oversized.bytes / 1024 / 1024);
@@ -186,7 +209,7 @@ export function useParquetFileOpen(options: UseParquetFileOpenOptions) {
         setFieldFilter(ui?.fieldFilter ?? "");
         restoreRowFilters(
           normalizeParquetFilters(
-            ui?.rowFilters,
+            reloadRules,
             info.columns.map((column) => column.name),
           ),
         );
@@ -209,6 +232,7 @@ export function useParquetFileOpen(options: UseParquetFileOpenOptions) {
                 key: payload.documentCacheId,
                 size: payload.size,
                 mtimeMs: payload.mtimeMs,
+                ...(payload.ctimeMs !== undefined ? { ctimeMs: payload.ctimeMs } : {}),
               }
             : null;
         loadShares(shareScope);
@@ -239,10 +263,14 @@ export function useParquetFileOpen(options: UseParquetFileOpenOptions) {
         );
         attachSession(session);
         session.restoreToRow(ui?.row ?? loadPersistedRow(payload.path));
+        loadedPathRef.current = payload.path;
+        if (reload) handler.emit("parquetReloaded");
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Failed to load parquet file");
+        if (isCurrent()) {
+          setError(e instanceof Error ? e.message : "Failed to load parquet file");
+        }
       } finally {
-        setLoading(false);
+        if (isCurrent()) setLoading(false);
       }
     },
     [
@@ -260,6 +288,8 @@ export function useParquetFileOpen(options: UseParquetFileOpenOptions) {
       resetSearch,
       resetSession,
       restoreRowFilters,
+      getRowFilters,
+      resetFindMode,
       setActiveColumn,
       setDetailHeight,
       setDetailMediaRatio,
@@ -275,16 +305,26 @@ export function useParquetFileOpen(options: UseParquetFileOpenOptions) {
     ],
   );
 
-  useEffect(() => () => disposeRowsReader(), [disposeRowsReader]);
+  useEffect(
+    () => () => {
+      // Invalidate an in-flight open so it cannot attach a session after unmount.
+      loadGenerationRef.current += 1;
+      disposeRowsReader();
+    },
+    [disposeRowsReader],
+  );
 
   useEffect(() => {
     handler
       .on("open", (payload: ParquetOpenPayload) => {
+        const generation = ++loadGenerationRef.current;
         if (payload.path !== lastPathRef.current) {
           // A different document: "open anyway" never carries over to it.
           forcedRef.current = false;
           lastPathRef.current = payload.path;
+          loadedPathRef.current = undefined;
         }
+        const reload = loadedPathRef.current === payload.path;
         setFileName(payload.fileName ?? "");
         // Only virtual documents are gated: a local file is paged with range requests, so its
         // size is irrelevant; one that arrives inline pays for the whole file at once.
@@ -298,7 +338,7 @@ export function useParquetFileOpen(options: UseParquetFileOpenOptions) {
           return;
         }
         setTooLarge(null);
-        void loadParquet(payload);
+        void loadParquet(payload, { generation, reload });
       })
       .emit("init");
   }, [loadParquet]);

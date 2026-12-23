@@ -21,15 +21,17 @@ export interface JsonRangeFingerprint {
   key: string;
   size: number;
   mtimeMs: number;
+  ctimeMs?: number;
 }
 
 export function jsonPreviewRangeKey(fingerprint: JsonRangeFingerprint): string {
-  return `${fingerprint.key}:${fingerprint.size}:${fingerprint.mtimeMs}:${JSON_PREVIEW_RANGE_VERSION}`;
+  return `${fingerprint.key}:${fingerprint.size}:${fingerprint.mtimeMs}:${fingerprint.ctimeMs ?? "-"}:${JSON_PREVIEW_RANGE_VERSION}`;
 }
 
 interface StoredRangeMeta {
   size?: unknown;
   mtimeMs?: unknown;
+  ctimeMs?: unknown;
   recordCount?: unknown;
 }
 
@@ -53,6 +55,7 @@ export class JsonPreviewRangeCache {
     if (
       meta.size !== fingerprint.size ||
       meta.mtimeMs !== fingerprint.mtimeMs ||
+      meta.ctimeMs !== fingerprint.ctimeMs ||
       typeof meta.recordCount !== "number" ||
       !Number.isInteger(meta.recordCount) ||
       meta.recordCount < 0 ||
@@ -93,7 +96,12 @@ export class JsonPreviewRangeCache {
     return this.store.set(
       fingerprint.key,
       JSON_PREVIEW_RANGE_VERSION,
-      { size: fingerprint.size, mtimeMs: fingerprint.mtimeMs, recordCount: ranges.length },
+      {
+        size: fingerprint.size,
+        mtimeMs: fingerprint.mtimeMs,
+        ctimeMs: fingerprint.ctimeMs,
+        recordCount: ranges.length,
+      },
       payload,
     );
   }

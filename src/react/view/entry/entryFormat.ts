@@ -13,9 +13,12 @@
 import { SUMMARY_CHARS } from "@/common/recordConstants";
 import { toDisplayText } from "@/common/displayText";
 import { embeddedMediaSummary } from "@/common/embeddedImage";
+import { isRawJsonNumber, rawJsonNumberText, type RawJsonNumber } from "@/common/losslessJson";
 
 function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return (
+    typeof value === "object" && value !== null && !Array.isArray(value) && !isRawJsonNumber(value)
+  );
 }
 
 export type PathSeg = string | number;
@@ -42,7 +45,7 @@ export const makePathKey = (path: PathSeg[]): string => JSON.stringify(path);
 export const readPathKey = (key: string): PathSeg[] => JSON.parse(String(key)) as PathSeg[];
 
 export function isComposite(value: unknown): value is Record<PathSeg, unknown> | unknown[] {
-  return typeof value === "object" && value !== null;
+  return typeof value === "object" && value !== null && !isRawJsonNumber(value);
 }
 
 /**
@@ -60,6 +63,7 @@ export function isEmptyComposite(value: unknown): boolean {
 
 export function typeLabel(value: unknown): string {
   if (value === null) return "null";
+  if (isRawJsonNumber(value)) return "number";
   if (Array.isArray(value)) return `array[${value.length}]`;
   const kind = typeof value;
   if (isObject(value)) return `object{${Object.keys(value).length}}`;
@@ -68,6 +72,7 @@ export function typeLabel(value: unknown): string {
 
 export function typeClass(value: unknown): string {
   if (value === null) return "null";
+  if (isRawJsonNumber(value)) return "number";
   if (Array.isArray(value)) return "array";
   if (typeof value === "object") return "object";
   return typeof value;
@@ -186,6 +191,7 @@ export function chunkText(text: string, maxChars = 4_000): string[] {
 
 export function preview(value: unknown, highlight?: string): string {
   if (value === null) return "null";
+  if (isRawJsonNumber(value)) return rawJsonNumberText(value);
   if (Array.isArray(value)) return "[…]";
   if (typeof value === "object") return "{…}";
   if (typeof value === "string") {
@@ -369,11 +375,7 @@ export interface ValueText {
 
 export function jsonText(value: unknown): string {
   if (typeof value === "string") return value;
-  try {
-    return JSON.stringify(value, null, 2) ?? String(value);
-  } catch {
-    return String(value);
-  }
+  return jsonTextBounded(value, Number.POSITIVE_INFINITY).text;
 }
 
 /**
@@ -412,6 +414,10 @@ export function jsonTextBounded(value: unknown, limit: number): ValueText {
       write("null");
       return;
     }
+    if (isRawJsonNumber(v)) {
+      write(rawJsonNumberText(v as RawJsonNumber));
+      return;
+    }
     switch (typeof v) {
       case "string":
         write(JSON.stringify(v));
@@ -429,7 +435,7 @@ export function jsonTextBounded(value: unknown, limit: number): ValueText {
     }
   };
   const emit = (v: unknown, indent: string): void => {
-    if (v === null || typeof v !== "object") {
+    if (v === null || typeof v !== "object" || isRawJsonNumber(v)) {
       scalar(v);
       return;
     }

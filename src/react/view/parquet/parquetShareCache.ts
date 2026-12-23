@@ -31,12 +31,15 @@ export interface ParquetShareScope {
   size?: number;
   /** The open payload's last-modified time; without it the cache is not used. */
   mtimeMs?: number;
+  /** The open payload's change time; catches same-size rewrites that restore mtime. */
+  ctimeMs?: number;
 }
 
 interface StoredParquetShares {
   v: number;
   size?: number;
   mtimeMs?: number;
+  ctimeMs?: number;
   shares: ParquetEmptyShare[];
   /** Written by `savePersistedState`; used for the TTL and the LRU order. */
   ts?: number;
@@ -79,6 +82,7 @@ function readValidShares(scope: ParquetShareScope): ParquetEmptyShare[] | null {
       parsed.v === CACHE_VERSION &&
       parsed.size === scope.size &&
       parsed.mtimeMs === scope.mtimeMs &&
+      parsed.ctimeMs === scope.ctimeMs &&
       fresh;
     if (!matches || !Array.isArray(parsed.shares) || !parsed.shares.every(isShare)) {
       // A stale or corrupt entry is garbage the next scan would overwrite; drop it now so a
@@ -123,6 +127,7 @@ export function saveParquetShares(
     v: CACHE_VERSION,
     size: scope.size,
     mtimeMs: scope.mtimeMs,
+    ctimeMs: scope.ctimeMs,
     shares: [...merged.values()],
   });
 }

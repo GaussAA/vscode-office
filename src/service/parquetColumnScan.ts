@@ -9,15 +9,19 @@
 import { parquetRead, parquetReadObjects, type AsyncBuffer, type FileMetaData } from "hyparquet";
 import { compressors } from "hyparquet-compressors";
 import { formatCellValue, isBinaryType } from "@/common/parquetCellFormat";
-import type { ParquetColumnInfo } from "@/common/parquetReader";
+import {
+  createParquetDataReadSupport,
+  parquetReadJsonParsers,
+  type ParquetColumnInfo,
+} from "@/common/parquetReader";
 
 export const NESTED_CHUNK_ROWS = 20_000;
 export const PROGRESS_INTERVAL_MS = 100;
 
 /**
- * A plain text STRING is already its display text, so the formatter only adds a call and, for
- * a multi-megabyte readme, nothing else. A BYTE_ARRAY that hyparquet decoded as a string is
- * the one case where the formatter changes the text (to a hex preview), so keep the call there.
+ * A declared text STRING is already its display text, so the formatter only adds a call and,
+ * for a multi-megabyte readme, nothing else. Raw BYTE_ARRAY bytes go through the formatter to
+ * the same hex projection the table uses; a legacy lossy string is also formatted as hex.
  */
 export function cellSearchText(value: unknown, type: string): string {
   return typeof value === "string" && !isBinaryType(type) ? value : formatCellValue(value, type);
@@ -58,6 +62,8 @@ async function scanFlatColumn(
     metadata,
     columns: [column.name],
     compressors,
+    utf8: false,
+    parsers: parquetReadJsonParsers,
     onPage: ({ columnData, rowStart }) => {
       hooks.checkCancelled();
       for (let offset = 0; offset < columnData.length; offset++) {
@@ -80,6 +86,7 @@ async function scanNestedColumn(
   column: ParquetColumnInfo,
   hooks: ParquetColumnScanHooks,
 ): Promise<void> {
+  const support = createParquetDataReadSupport(metadata);
   for (let start = 0; start < hooks.rowCount; start += NESTED_CHUNK_ROWS) {
     hooks.checkCancelled();
     const end = Math.min(hooks.rowCount, start + NESTED_CHUNK_ROWS);
@@ -90,8 +97,11 @@ async function scanNestedColumn(
       rowStart: start,
       rowEnd: end,
       rowFormat: "object",
+      utf8: false,
+      parsers: support.parsers,
       compressors,
     });
+    support.repairRows(rows);
     for (let offset = 0; offset < rows.length; offset++) {
       const row = start + offset;
       if (row < hooks.rowCount && hooks.matches(rows[offset][column.name], row)) {

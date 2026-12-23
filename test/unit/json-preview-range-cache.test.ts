@@ -15,7 +15,7 @@ async function temporaryRoot(t: test.TestContext): Promise<string> {
   return root;
 }
 
-const fingerprint = { key: "file:///data/a.json", size: 100, mtimeMs: 42 };
+const fingerprint = { key: "file:///data/a.json", size: 100, mtimeMs: 42, ctimeMs: 7 };
 
 test("json range cache: ranges round-trip and key carries the version", async (t) => {
   const root = await temporaryRoot(t);
@@ -29,11 +29,14 @@ test("json range cache: ranges round-trip and key carries the version", async (t
   assert.match(jsonPreviewRangeKey(fingerprint), new RegExp(`:${JSON_PREVIEW_RANGE_VERSION}$`));
 });
 
-test("json range cache: changed size or mtime misses and removes the entry", async (t) => {
+test("json range cache: changed size, mtime or ctime misses and removes the entry", async (t) => {
   const root = await temporaryRoot(t);
   const cache = new JsonPreviewRangeCache(root);
   await cache.set(fingerprint, [{ start: 1, end: 10 }]);
+  assert.equal(await cache.get({ ...fingerprint, ctimeMs: 8 }), null);
+  await cache.set(fingerprint, [{ start: 1, end: 10 }]);
   assert.equal(await cache.get({ ...fingerprint, size: 101 }), null);
+  await cache.set(fingerprint, [{ start: 1, end: 10 }]);
   assert.equal(await cache.get({ ...fingerprint, mtimeMs: 43 }), null);
   assert.deepEqual(await fsp.readdir(root), []);
 });

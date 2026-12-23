@@ -9,6 +9,22 @@ import {
   readJsonlLineText,
 } from "@/service/jsonlDocument";
 import { classifyEntry } from "@/service/entryClassifier";
+import { isRawJsonNumber, rawJsonNumberText } from "@/common/losslessJson";
+
+/** Raw numbers are the lossless wire form; convert them only for these legacy shape checks. */
+function plainNumbers(value: unknown): unknown {
+  if (isRawJsonNumber(value)) return Number(rawJsonNumberText(value));
+  if (Array.isArray(value)) return value.map(plainNumbers);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, child]) => [
+        key,
+        plainNumbers(child),
+      ]),
+    );
+  }
+  return value;
+}
 
 // Extract deriveLabel from the classifier for testing
 function deriveLabel(value: unknown): string | undefined {
@@ -174,7 +190,7 @@ test("detail: the tree payload ships the value, not the line (ADR-0030)", () => 
   const { bytes, index } = open('{"id":7}\n\n{"id":1,}');
   const value = buildJsonlEntry(bytes, index, 0);
   if (value.kind !== "value") assert.fail(`expected a value entry, got ${value.kind}`);
-  assert.deepEqual(value.value, { id: 7 });
+  assert.deepEqual(plainNumbers(value.value), { id: 7 });
   assert.equal(value.text, "");
   assert.equal(value.textChars, '{"id":7}'.length);
   // Error lines are the exception: their raw text is the content the panel reads.
@@ -202,7 +218,7 @@ test("detail: every kind carries the text the raw view needs", () => {
   const value = buildJsonlEntry(bytes, index, 0);
   assert.equal(value.kind, "value");
   assert.equal(value.label, "7");
-  assert.deepEqual(value.value, { id: 7 });
+  assert.deepEqual(plainNumbers(value.value), { id: 7 });
   assert.equal(value.text, "");
 
   const empty = buildJsonlEntry(bytes, index, 1);
@@ -211,7 +227,7 @@ test("detail: every kind carries the text the raw view needs", () => {
 
   const arrayLine = buildJsonlEntry(bytes, index, 2);
   assert.equal(arrayLine.kind, "value");
-  assert.deepEqual(arrayLine.value, [1, 2]);
+  assert.deepEqual(plainNumbers(arrayLine.value), [1, 2]);
   assert.equal(arrayLine.label, undefined);
   assert.equal(arrayLine.text, "");
 });

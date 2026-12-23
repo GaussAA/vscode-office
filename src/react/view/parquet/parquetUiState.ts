@@ -1,5 +1,4 @@
 import { savePersistedState } from "../../common/persistedState.ts";
-import { normalizeParquetFilters, type ParquetColumnFilter } from "./parquetPageFilter";
 import {
   clampDetailHeight,
   clampDetailMediaRatio,
@@ -45,8 +44,6 @@ export interface ParquetUiState {
   detailHeight?: number;
   /** Media pane share inside a media detail (0.30–0.70). */
   detailMediaRatio?: number;
-  /** Page-local column filters; the row mapping still belongs to the file's page. */
-  rowFilters?: ParquetColumnFilter[];
 }
 
 export type ParquetUiPatch = ParquetUiState;
@@ -146,9 +143,6 @@ export function loadParquetUi(key: string | undefined): ParquetUiState | null {
     ) {
       state.detailMediaRatio = clampDetailMediaRatio(parsed.detailMediaRatio);
     }
-    if (Array.isArray(parsed.rowFilters)) {
-      state.rowFilters = normalizeParquetFilters(parsed.rowFilters);
-    }
     return state;
   } catch {
     // A corrupt blob cannot describe a layout; remove it so the next open starts clean.
@@ -183,7 +177,6 @@ export function saveParquetUi(key: string | undefined, patch: ParquetUiPatch): v
   if (patch.detailMediaRatio !== undefined && Number.isFinite(patch.detailMediaRatio)) {
     next.detailMediaRatio = clampDetailMediaRatio(patch.detailMediaRatio);
   }
-  if (patch.rowFilters !== undefined) next.rowFilters = normalizeParquetFilters(patch.rowFilters);
   savePersistedState(PARQUET_UI_PREFIX, key, { v: UI_VERSION, ...next });
 }
 

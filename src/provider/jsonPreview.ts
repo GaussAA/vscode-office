@@ -8,12 +8,12 @@ import { JsonPreviewRangeCache } from "@/service/jsonPreviewRangeCache";
 import { buildDocumentCacheId } from "@/provider/handlers/officeContent";
 import {
   createJsonPreviewHandlers,
-  readJsonSource,
+  readJsonSourceWithCache,
   type JsonSource,
-  type JsonSourceFingerprint,
   type JsonSourceReader,
 } from "./jsonPreviewHandlers";
 import { MediaSaveHost } from "./mediaSaveHost";
+import { bindOpenExternal } from "./openExternalHandler";
 
 const panels = new Map<string, JsonPreviewPanel>();
 
@@ -29,6 +29,7 @@ function fileNameOf(uri: vscode.Uri): string {
 /** The three ways to reach the document, backed by the workspace. The rule is in the handlers. */
 function readerFor(uri: vscode.Uri): JsonSourceReader {
   return {
+    key: buildDocumentCacheId(uri),
     openBuffer: () => {
       const open = vscode.workspace.textDocuments.find(
         (document) => document.uri.toString() === uri.toString(),
@@ -38,28 +39,6 @@ function readerFor(uri: vscode.Uri): JsonSourceReader {
     stat: () => vscode.workspace.fs.stat(uri),
     readFile: () => vscode.workspace.fs.readFile(uri),
   };
-}
-
-/**
- * Read the text and, for a disk source, attach the cached top-level ranges. The cache is only
- * a shortcut for `indexJsonArray`; the text path (buffer/file) is unchanged.
- */
-async function readWithCache(uri: vscode.Uri, reader: JsonSourceReader): Promise<JsonSource> {
-  const source = await readJsonSource(reader);
-  if (source.fromBuffer || !rangeCache) return source;
-  try {
-    const stat = await reader.stat();
-    if (typeof stat.mtime !== "number") return source;
-    const fingerprint: JsonSourceFingerprint = {
-      key: buildDocumentCacheId(uri),
-      size: stat.size,
-      mtimeMs: stat.mtime,
-    };
-    const records = await rangeCache.get(fingerprint);
-    return { ...source, records, fingerprint };
-  } catch {
-    return source;
-  }
 }
 
 function consumeClear(): boolean {
@@ -97,7 +76,7 @@ class JsonPreviewPanel {
     }
 
     const reader = readerFor(uri);
-    const source = await readWithCache(uri, reader);
+    const source = await readJsonSourceWithCache(reader, rangeCache);
     const panel = vscode.window.createWebviewPanel(
       "GaussAA.jsonPreview",
       fileNameOf(uri),
@@ -119,12 +98,13 @@ class JsonPreviewPanel {
     reader: JsonSourceReader,
   ) {
     const handler = Handler.bind(panel, uri);
+    bindOpenExternal(handler, (url) => vscode.env.openExternal(vscode.Uri.parse(url)));
     this.handler = handler;
     const handlers = createJsonPreviewHandlers(
       {
         fileName: fileNameOf(uri),
         cacheId: buildDocumentCacheId(uri),
-        read: () => readWithCache(uri, reader),
+        read: () => readJsonSourceWithCache(reader, rangeCache),
         emit: (type, payload) => handler.emit(type, payload),
         reportError: (message) => void vscode.window.showErrorMessage(message),
         storeRanges: (fingerprint, ranges) => {

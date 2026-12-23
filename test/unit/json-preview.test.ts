@@ -9,8 +9,24 @@ import {
   readJsonRecordSummary,
 } from "@/service/jsonPreview";
 import type { JsonSearchBatch } from "@/common/jsonPreviewTypes";
+import { isRawJsonNumber, rawJsonNumberText } from "@/common/losslessJson";
 
 const textBytes = (text: string) => new TextEncoder().encode(text).length;
+
+/** Raw numbers are the lossless wire form; convert them only for these legacy shape checks. */
+function plainNumbers(value: unknown): unknown {
+  if (isRawJsonNumber(value)) return Number(rawJsonNumberText(value));
+  if (Array.isArray(value)) return value.map(plainNumbers);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, child]) => [
+        key,
+        plainNumbers(child),
+      ]),
+    );
+  }
+  return value;
+}
 
 function session(text: string, byteSize = textBytes(text)) {
   return new JsonPreviewSession(text, byteSize, "data.json", "demo:json", false);
@@ -123,7 +139,7 @@ test("session: object and scalar roots are parsed whole", () => {
   assert.equal(object.info.recordCount, 0);
   assert.equal(object.rootEntry?.kind, "value");
   if (object.rootEntry?.kind === "value") {
-    assert.deepEqual(object.rootEntry.value, { a: 1, b: [2] });
+    assert.deepEqual(plainNumbers(object.rootEntry.value), { a: 1, b: [2] });
   }
 
   const scalar = session("  true  ");

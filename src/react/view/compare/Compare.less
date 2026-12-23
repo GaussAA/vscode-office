@@ -4,6 +4,10 @@
  * Same instrument rules as the other views — no dividers, no shadows, colour only for signal —
  * and one addition the other views do not need: a group heading, because a long schema has to
  * announce where the findings stop and the unchanged columns begin.
+ *
+ * The group heading owns the state; rows do not repeat it. Exact null counts, ranges and long
+ * column names wrap inside their cells instead of being clipped at a fixed width, and every
+ * value stays readable at the body's 13px mono scale.
  */
 .compare-view {
   --cmp-fg: var(--vscode-foreground, #cccccc);
@@ -23,11 +27,12 @@
   width: 100%;
   height: 100vh;
   overflow: auto;
-  padding: 16px;
-  gap: 12px;
+  padding: 20px 24px 28px;
+  gap: 14px;
   color: var(--cmp-fg);
   font-family: var(--vscode-font-family, "Segoe UI", sans-serif);
   font-size: 13px;
+  line-height: 1.5;
 }
 
 .compare-header {
@@ -38,16 +43,18 @@
 
 .compare-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 4px 8px;
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
 }
 
 .compare-file {
   font-family: var(--cmp-mono);
-  font-size: 13px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
 }
 
 .compare-arrow {
@@ -56,11 +63,12 @@
 
 .compare-counts {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   margin: 0;
   color: var(--cmp-muted);
   font-family: var(--cmp-mono);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -69,12 +77,19 @@
   color: var(--cmp-changed);
 }
 
+.compare-scope {
+  margin: 0;
+  color: var(--cmp-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .compare-toggle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   color: var(--cmp-muted);
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -83,29 +98,38 @@
  * generic header rule below — hence the compound selector rather than a bare class.
  */
 .compare-table .compare-group-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 14px 8px 4px;
+  padding: 18px 10px 6px;
   border: 0;
-  color: var(--cmp-muted);
-  font-size: 10px;
+  color: var(--cmp-fg);
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.07em;
+  letter-spacing: 0;
+  line-height: 1.5;
   text-align: left;
-  text-transform: uppercase;
-}
-
-/* The stripe rule counts rows per tbody, so a group head would land on its own odd index. */
-.compare-table .compare-group-head {
-  background: none;
+  text-transform: none;
 }
 
 .compare-group-count {
-  color: var(--cmp-fg);
+  margin-left: 8px;
+  color: var(--cmp-muted);
   font-family: var(--cmp-mono);
-  font-size: 10px;
+  font-size: 12px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+
+/* The heading carries the finding's colour; the per-row badge column is gone. */
+.compare-group--added .compare-group-title {
+  color: var(--cmp-added);
+}
+
+.compare-group--removed .compare-group-title {
+  color: var(--cmp-removed);
+}
+
+.compare-group--changed .compare-group-title,
+.compare-group--type-changed .compare-group-title {
+  color: var(--cmp-changed);
 }
 
 .compare-table {
@@ -115,53 +139,111 @@
 }
 
 .compare-table th {
-  padding: 4px 8px;
+  padding: 6px 10px;
   border: 0;
   color: var(--cmp-muted);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   text-align: left;
   text-transform: uppercase;
 }
 
 .compare-table td {
-  padding: 4px 8px;
+  padding: 8px 10px;
   border: 0;
-  overflow: hidden;
+  overflow-wrap: anywhere;
   font-family: var(--cmp-mono);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 13px;
+  line-height: 1.5;
+  vertical-align: top;
+  white-space: normal;
 }
 
 .compare-table th:nth-child(1) {
-  width: 24%;
-}
-
-.compare-table th:nth-child(2) {
-  width: 16%;
-}
-
-.compare-table th:nth-child(3) {
-  width: 22%;
-}
-
-.compare-table th:nth-child(4) {
   width: 26%;
 }
 
-.compare-table th:nth-child(5) {
-  width: 12%;
+.compare-table th:nth-child(2) {
+  width: 17%;
+}
+
+.compare-table th:nth-child(3) {
+  width: 26%;
+}
+
+.compare-table th:nth-child(4) {
+  width: 31%;
 }
 
 .compare-table tbody tr:nth-child(odd) {
   background: color-mix(in srgb, var(--cmp-fg) 3.5%, transparent);
 }
 
+/* The stripe rule counts rows per tbody, so a group head would land on its own odd index. */
+.compare-table tbody tr.compare-group-head {
+  background: none;
+}
+
 .compare-name {
   color: var(--cmp-fg);
   font-weight: 500;
+}
+
+.compare-name__line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.compare-name__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A real button per row: keyboard-reachable, named with its column, no whole-row hotspot. */
+.compare-copy {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin: -4px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--cmp-muted);
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.compare-copy:hover {
+  background: var(--cmp-panel);
+  color: var(--cmp-fg);
+}
+
+.compare-copy:focus-visible {
+  outline: 1px solid var(--cmp-link);
+  outline-offset: 1px;
+}
+
+/* Announced to screen readers, visually quiet: the icon swap is the sighted feedback. */
+.compare-copy-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .compare-type,
@@ -171,27 +253,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-.compare-badge {
-  display: inline-block;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--cmp-panel);
-  color: var(--cmp-muted);
-  font-size: 9.5px;
-  text-transform: lowercase;
-}
-
-.compare-row--added .compare-badge {
-  color: var(--cmp-added);
-}
-
-.compare-row--removed .compare-badge {
-  color: var(--cmp-removed);
-}
-
-.compare-row--changed .compare-badge,
-.compare-row--type-changed .compare-badge {
-  color: var(--cmp-changed);
+/* Exact values are the finding: keep them at full foreground weight and readable size. */
+.compare-null {
+  color: var(--cmp-fg);
 }
 
 .compare-note {
@@ -202,4 +266,15 @@
 .compare-error {
   margin: 0;
   color: var(--cmp-error);
+}
+
+@media (max-width: 720px) {
+  .compare-view {
+    padding: 14px 12px 20px;
+  }
+
+  .compare-table td,
+  .compare-table th {
+    padding-inline: 6px;
+  }
 }

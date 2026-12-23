@@ -10,6 +10,7 @@
 
 import { toDisplayText } from "@/common/displayText";
 import { isLargeText } from "@/common/largeText";
+import { isRawJsonNumber, rawJsonNumberText } from "@/common/losslessJson";
 
 /** A binary cell is bytes; a JSON object of control characters is not a value. */
 const BINARY_PREVIEW_BYTES = 24;
@@ -57,8 +58,15 @@ function decodeUtf8(bytes: Uint8Array): string | null {
   }
 }
 
+/**
+ * Inside a container the table's container renderer writes bytes as one contiguous hex string.
+ * There is no declared-format escape hatch here: raw mode keeps annotated strings as strings,
+ * so every remaining byte array is binary data and must not be guessed back into text.
+ */
 function formatNestedBytes(bytes: Uint8Array): string {
-  return decodeUtf8(bytes) ?? formatBinary(bytes);
+  let hex = "";
+  for (const byte of bytes) hex += byte.toString(16).padStart(2, "0");
+  return `0x${hex}`;
 }
 
 function formatUuid(bytes: Uint8Array): string {
@@ -68,8 +76,56 @@ function formatUuid(bytes: Uint8Array): string {
     : formatBinary(bytes);
 }
 
+function stringifyNested(value: unknown): string {
+  const seen = new WeakSet<object>();
+  const write = (item: unknown): string => {
+    if (item === null || item === undefined) return "null";
+    if (isRawJsonNumber(item)) return rawJsonNumberText(item);
+    if (typeof item === "string") return JSON.stringify(item);
+    if (typeof item === "bigint") return JSON.stringify(item.toString());
+    if (typeof item === "number") {
+      if (Object.is(item, -0)) return "-0";
+      return Number.isFinite(item) ? JSON.stringify(item) : String(item);
+    }
+    if (typeof item === "boolean") return item ? "true" : "false";
+    if (item instanceof Uint8Array) return JSON.stringify(formatNestedBytes(item));
+    if (item instanceof ArrayBuffer) {
+      return JSON.stringify(formatNestedBytes(new Uint8Array(item)));
+    }
+    if (item instanceof Date) {
+      return Number.isNaN(item.getTime()) ? "null" : JSON.stringify(item.toISOString());
+    }
+    if (typeof item === "symbol" || typeof item === "function") return "null";
+    if (Array.isArray(item)) {
+      if (seen.has(item)) throw new TypeError("Converting circular structure to JSON");
+      seen.add(item);
+      const text = `[${item.map((entry) => write(entry)).join(",")}]`;
+      seen.delete(item);
+      return text;
+    }
+    if (typeof item === "object") {
+      if (seen.has(item)) throw new TypeError("Converting circular structure to JSON");
+      seen.add(item);
+      const record = item as Record<string, unknown>;
+      const parts: string[] = [];
+      for (const key of Object.keys(record)) {
+        const child = record[key];
+        if (child === undefined || typeof child === "function" || typeof child === "symbol") {
+          continue;
+        }
+        parts.push(`${JSON.stringify(key)}:${write(child)}`);
+      }
+      seen.delete(item);
+      return `{${parts.join(",")}}`;
+    }
+    return "null";
+  };
+  return write(value);
+}
+
 export function formatCellValue(value: unknown, declaredType?: string): string {
   if (isLargeText(value)) return value.preview;
+  if (isRawJsonNumber(value)) return rawJsonNumberText(value);
   if (value instanceof Uint8Array) {
     if (declaredType?.toUpperCase() === "UUID") return formatUuid(value);
     if (declaredType && isTextType(declaredType)) {
@@ -91,18 +147,18 @@ export function formatCellValue(value: unknown, declaredType?: string): string {
     const iso = value.toISOString();
     return declaredType?.toUpperCase() === "DATE" ? iso.slice(0, 10) : iso;
   }
-  // Nested values can contain bytes and bigint too; JSON.stringify alone would turn the
-  // former into a numeric-key object and throw on the latter.
+  if (typeof value === "number") {
+    // String(-0) loses the sign; everything else (including NaN and ±Infinity) is already
+    // the same literal the generic display helper shows.
+    return Object.is(value, -0) ? "-0" : toDisplayText(value);
+  }
+  // Nested values need a JSON-syntax writer that keeps the information native JSON.stringify
+  // drops: NaN / ±Infinity and -0 stay recognisable literals, exact raw numbers stay verbatim,
+  // bigint and bytes keep their existing JSON-string projection. This matches the table's
+  // container renderer and the top-level display text.
   if (Array.isArray(value) || (typeof value === "object" && value !== null)) {
     try {
-      return (
-        JSON.stringify(value, (_key, item: unknown) => {
-          if (item instanceof Uint8Array) return formatNestedBytes(item);
-          if (item instanceof ArrayBuffer) return formatNestedBytes(new Uint8Array(item));
-          if (typeof item === "bigint") return item.toString();
-          return item;
-        }) ?? ""
-      );
+      return stringifyNested(value);
     } catch {
       // fall through to the generic display helper for cyclic structures
     }

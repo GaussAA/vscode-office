@@ -16,6 +16,7 @@ import {
   typeLabel,
   valueAtPath,
 } from "./entryFormat.ts";
+import { isRawJsonNumber, rawJsonNumberText } from "@/common/losslessJson";
 
 /**
  * The read model behind the detail's bottom bar.
@@ -52,6 +53,7 @@ function firstLine(text: string): string {
 
 function readPreview(value: unknown): string {
   if (isComposite(value)) return preview(value);
+  if (isRawJsonNumber(value)) return firstLine(rawJsonNumberText(value));
   if (typeof value === "string") return embeddedMediaSummary(value) ?? firstLine(value);
   return firstLine(String(value));
 }

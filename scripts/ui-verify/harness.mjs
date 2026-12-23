@@ -111,9 +111,8 @@ await build({
   tsconfig: join(repoRoot, "tsconfig.json"),
   logLevel: "silent",
 });
-const { searchFixture, filterFixture } = await import(
-  pathToFileURL(join(searchHostDir, "parquet-search-host.mjs")).href
-);
+const { searchFixture, filterFixture, profileFixture, columnScanFixture, emptySharesFixture } =
+  await import(pathToFileURL(join(searchHostDir, "parquet-search-host.mjs")).href);
 await rmSync(searchHostDir, { recursive: true, force: true });
 
 const MIME = {
@@ -382,6 +381,29 @@ function manyFixtures(count) {
   });
 }
 
+/** `?wide=N`: one entry with N groups of 100 keys, for the expand-all confirmation path. */
+function wideFixtures(groups) {
+  const value = {};
+  for (let group = 0; group < groups; group++) {
+    const children = {};
+    for (let index = 0; index < 100; index++) children[`key_${index}`] = `${group}-${index}`;
+    value[`group_${group}`] = children;
+  }
+  const text = JSON.stringify(value);
+  return [
+    {
+      index: 0,
+      kind: "value",
+      raw: `${text.slice(0, 120)}…`,
+      text,
+      size: text.length,
+      textChars: text.length,
+      textTruncated: false,
+      value,
+    },
+  ];
+}
+
 function jsonlStub(fixtures, limit = 0, indexing = false) {
   const summaries = fixtures.map(({ index, kind, raw, size, label, error }) => ({
     index,
@@ -475,14 +497,19 @@ function jsonlStub(fixtures, limit = 0, indexing = false) {
           const snippet = at < 0 ? undefined : (at > 24 ? '…' : '') + text.slice(Math.max(0, at - 24), at + q.length + 24) + (at + q.length + 24 < text.length ? '…' : '');
           return Object.assign({}, summary, { snippet: snippet, hit: f.kind === 'value' ? hitKind(text, q) : undefined });
         });
-        const head = matched.slice(0, 3);
+        // Two batches over a real cursor: the first covers the first half of the lines and the
+        // second the rest. scanned/total are line counts and matches is cumulative, as in
+        // JsonlAdapter — an entry never appears before the cursor that reached it.
+        const midpoint = Math.floor(summaries.length / 2);
+        const head = matched.filter(function (entry) { return entry.index < midpoint; });
+        const tail = matched.filter(function (entry) { return entry.index >= midpoint; });
         setTimeout(function () {
           if (cancelled.has(requestId)) return;
-          window.postMessage({ type: 'jsonlSearchBatch', content: { requestId: requestId, query: q, entries: head, scanned: Math.floor(summaries.length / 2), total: summaries.length, matches: head.length, done: false, capped: false } }, '*');
+          window.postMessage({ type: 'jsonlSearchBatch', content: { requestId: requestId, query: q, entries: head, scanned: midpoint, total: summaries.length, matches: head.length, done: false, capped: false } }, '*');
         }, 80);
         setTimeout(function () {
           if (cancelled.has(requestId)) return;
-          window.postMessage({ type: 'jsonlSearchBatch', content: { requestId: requestId, query: q, entries: matched.slice(3), scanned: summaries.length, total: summaries.length, matches: matched.length, done: true, capped: false } }, '*');
+          window.postMessage({ type: 'jsonlSearchBatch', content: { requestId: requestId, query: q, entries: tail, scanned: summaries.length, total: summaries.length, matches: matched.length, done: true, capped: false } }, '*');
         }, 200);
       }
       if (msg.type === 'jsonlEntry') {
@@ -553,7 +580,20 @@ function jsonStub(mode = "array", count = 5, fromBuffer = false, nested = false)
     raw: entry.raw,
     label: entry.key,
   }));
-  const byteSize = fixtures.reduce((total, entry) => total + entry.size + 1, 0);
+  // The fixture is `records.json`: one JSON array whose elements are the fixture records. The
+  // search protocol measures characters in this text (`scanned`/`total`), and `byteSize` is the
+  // whole document, not the sum of the truncated 120-character display summaries.
+  const texts = fixtures.map((entry) => entry.text || entry.raw || "");
+  const documentText = `[${texts.join(",")}]`;
+  const byteSize = Buffer.byteLength(documentText, "utf8");
+  const documentChars = documentText.length;
+  let cursor = 1; // the opening "["
+  const recordEnds = texts.map((text) => {
+    cursor += text.length;
+    const end = cursor;
+    cursor += 1; // "," before the next record or the closing "]"
+    return end;
+  });
   const objectValue = {
     service: "demo",
     endpoints: [
@@ -581,6 +621,8 @@ function jsonStub(mode = "array", count = 5, fromBuffer = false, nested = false)
   const mode = ${JSON.stringify(mode)};
   const count = ${JSON.stringify(count)};
   const byteSize = ${JSON.stringify(byteSize)};
+  const documentChars = ${JSON.stringify(documentChars)};
+  const recordEnds = ${JSON.stringify(recordEnds)};
   const rootEntry = ${JSON.stringify(entry)};
   const fromBuffer = ${JSON.stringify(fromBuffer)};
   const cancelled = new Set();
@@ -641,24 +683,57 @@ function jsonStub(mode = "array", count = 5, fromBuffer = false, nested = false)
       if (msg.type === 'jsonSearch') {
         const requestId = msg.content.requestId;
         const query = String(msg.content.query || '');
-        const needle = query.toLowerCase();
-        const matched = fixtures.filter(function (entry) {
-          return (entry.text || entry.raw || '').toLowerCase().indexOf(needle) >= 0;
-        }).map(function (entry) {
+        const needle = query.trim().toLowerCase();
+        // Mirrors JsonArrayAdapter.search: every occurrence in the full record text counts
+        // (not just whether the summary matches), matches is the cumulative occurrence total
+        // across flushed batches, and scanned/total are character offsets in the document.
+        function scanRecord(entry) {
+          const text = entry.text || entry.raw || '';
+          const folded = text.toLowerCase();
+          let cursor = 0, count = 0, first = -1;
+          while (needle && cursor <= folded.length - needle.length) {
+            const at = folded.indexOf(needle, cursor);
+            if (at < 0) break;
+            if (first < 0) first = at;
+            count += 1;
+            cursor = Math.max(at + needle.length, at + 1);
+          }
+          return { count: count, first: first };
+        }
+        const matched = [];
+        fixtures.forEach(function (entry) {
+          if (!needle) return;
+          const found = scanRecord(entry);
+          if (found.count === 0) return;
           const raw = entry.text || entry.raw || '';
-          const at = raw.toLowerCase().indexOf(needle);
-          const snippet = at < 0 ? raw.slice(0, 80) : (at > 20 ? '…' : '') + raw.slice(Math.max(0, at - 20), at + needle.length + 30) + (at + needle.length + 30 < raw.length ? '…' : '');
-          return { index: entry.index, count: 1, snippet: snippet };
+          const at = found.first;
+          const snippet = (at > 50 ? '…' : '') + raw.slice(Math.max(0, at - 50), at + needle.length + 150) + (at + needle.length + 150 < raw.length ? '…' : '');
+          matched.push({ index: entry.index, count: found.count, snippet: snippet.slice(0, 200) });
         });
-        const half = Math.ceil(matched.length / 2);
-        setTimeout(function () {
-          if (cancelled.has(requestId)) return;
-          post('jsonSearchBatch', { requestId: requestId, query: query, records: matched.slice(0, half), scanned: Math.floor(rawLength() / 2), total: rawLength(), matches: half, done: matched.length === 0, capped: false });
-        }, 80);
-        setTimeout(function () {
-          if (cancelled.has(requestId)) return;
-          post('jsonSearchBatch', { requestId: requestId, query: query, records: matched.slice(half), scanned: rawLength(), total: rawLength(), matches: matched.length, done: true, capped: false });
-        }, 180);
+        const totalMatches = matched.reduce(function (sum, record) { return sum + record.count; }, 0);
+        function sendBatch(records, scanned, matches, done) {
+          post('jsonSearchBatch', { requestId: requestId, query: query, records: records, scanned: scanned, total: documentChars, matches: matches, done: done, capped: false });
+        }
+        if (matched.length === 0) {
+          setTimeout(function () {
+            if (cancelled.has(requestId)) return;
+            sendBatch([], documentChars, 0, true);
+          }, 80);
+        } else {
+          const half = Math.ceil(matched.length / 2);
+          const head = matched.slice(0, half);
+          const tail = matched.slice(half);
+          const headMatches = head.reduce(function (sum, record) { return sum + record.count; }, 0);
+          const headScanned = recordEnds[head[head.length - 1].index] ?? documentChars;
+          setTimeout(function () {
+            if (cancelled.has(requestId)) return;
+            sendBatch(head, headScanned, headMatches, false);
+          }, 80);
+          setTimeout(function () {
+            if (cancelled.has(requestId)) return;
+            sendBatch(tail, documentChars, totalMatches, true);
+          }, 180);
+        }
       }
       if (msg.type === 'jsonOpenText') {
         window.__jsonOpenText = true;
@@ -668,10 +743,6 @@ function jsonStub(mode = "array", count = 5, fromBuffer = false, nested = false)
     setState() {},
   };
 
-  function rawLength() {
-    return fixtures.reduce(function (total, entry) { return total + (entry.raw || '').length; }, 0);
-  }
-
   window.acquireVsCodeApi = function () { return api; };
 })();
 </script>`;
@@ -680,62 +751,6 @@ function parquetStub(fixtures) {
   // A virtual document arrives inline; the host sends it base64-encoded because a `number[]`
   // costs 5-8x the file on the JSON bridge. `?inline=1` exercises that decode path.
   const inlineBase64 = readFileSync(fixtures.mixed).toString("base64");
-  /**
-   * The canned answer to a profile request, matching `/mixed.parquet` column for column.
-   *
-   * `?profile=1` turns it on; without the flag the fake host stays silent, which is the
-   * control case — a viewer must not invent null rates when the host never answers.
-   */
-  /**
-   * The fake host answers a column scan when `?profile=1` is set. The payload matches
-   * `/mixed.parquet`: 300 rows, two values in the top-N.
-   */
-  const profile = {
-    rowCount: 3000,
-    rowGroupCount: 2,
-    hasAnyStatistics: true,
-    columns: [
-      {
-        name: "id",
-        type: "INT32",
-        state: "available",
-        groupsWithStatistics: 2,
-        nullCount: 0,
-        nullRatio: 0,
-      },
-      {
-        name: "name",
-        type: "STRING",
-        state: "available",
-        groupsWithStatistics: 2,
-        nullCount: 360,
-        nullRatio: 0.12,
-      },
-      { name: "active", type: "BOOLEAN", state: "missing", groupsWithStatistics: 0 },
-      { name: "score", type: "DOUBLE", state: "partial", groupsWithStatistics: 1 },
-    ],
-  };
-  /**
-   * The answer for the nested fixture (`/nested.parquet`): LIST and STRUCT columns have no
-   * row-level statistics, so they are state `nested` and the rail offers a scan instead.
-   */
-  const nestedProfile = {
-    rowCount: 6,
-    rowGroupCount: 1,
-    hasAnyStatistics: true,
-    columns: [
-      {
-        name: "id",
-        type: "STRING",
-        state: "available",
-        groupsWithStatistics: 1,
-        nullCount: 0,
-        nullRatio: 0,
-      },
-      { name: "tags", type: "LIST", state: "nested", groupsWithStatistics: 0 },
-      { name: "meta", type: "STRUCT", state: "nested", groupsWithStatistics: 0 },
-    ],
-  };
   return `<script>
 (function () {
   ${MEDIA_SAVE_STUB}
@@ -755,6 +770,7 @@ function parquetStub(fixtures) {
         : params.get('mixed') === '1' ? '/mixed.parquet'
         : params.get('nested') === '1' ? '/nested.parquet'
         : params.get('empty') === '1' ? '/empty.parquet'
+        : params.get('stats') === '1' ? '/stats.parquet'
         : params.get('types') === '1' ? '/types.parquet'
         : params.get('preview') === '1' ? '/preview.parquet'
         : params.get('wide') === '1' ? '/wide.parquet'
@@ -786,7 +802,7 @@ function parquetStub(fixtures) {
             if (!searches.has(requestId)) return;
             searches.delete(requestId);
             if (String(error && error.name) === 'AbortError') return;
-            window.postMessage({ type: 'parquetSearchData', content: { requestId: requestId, rows: null, columns: [], error: String(error) } }, '*');
+            window.postMessage({ type: 'parquetSearchData', content: { requestId: requestId, rows: null, columns: [], rowCount: 0, capped: false, cancelled: false, scanned: 0, error: String(error) } }, '*');
           });
         return;
       }
@@ -839,58 +855,60 @@ function parquetStub(fixtures) {
         if (params.get('profile') !== '1') return;
         const requestId = msg.content && msg.content.requestId;
         const names = Array.isArray(msg.content && msg.content.names) ? msg.content.names : [];
-        const shares = params.get('nested') === '1'
-          ? names.map(function (name) {
-              if (name === 'tags') return { name: name, scanned: 6, rowCount: 6, complete: true, nulls: 2, empties: 2, emptyRatio: 4 / 6 };
-              if (name === 'meta') return { name: name, scanned: 6, rowCount: 6, complete: true, nulls: 2, empties: 0, emptyRatio: 2 / 6 };
-              return { name: name, scanned: 6, rowCount: 6, complete: true, nulls: 0, empties: 0, emptyRatio: 0 };
-            })
-          : [];
-        setTimeout(function () {
-          window.postMessage({ type: 'parquetEmptyShareScanProgress', content: { requestId: requestId, scanned: 3, total: 6 } }, '*');
-        }, 30);
-        setTimeout(function () {
-          window.postMessage({ type: 'parquetEmptyShareScanData', content: { requestId: requestId, shares: shares } }, '*');
-        }, 120);
+        // Same service as the host, over the served fixture's bytes: the shares are a real
+        // projection of the file, not constants keyed by fixture name.
+        fetch('/host/parquet-empty-share', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ path: currentFile, names: names }),
+        })
+          .then(function (reply) { return reply.json(); })
+          .then(function (data) {
+            if (Array.isArray(data.shares)) {
+              let scanned = 0, total = 0;
+              data.shares.forEach(function (share) { scanned += share.scanned; total += share.rowCount; });
+              window.postMessage({ type: 'parquetEmptyShareScanProgress', content: { requestId: requestId, scanned: scanned, total: total } }, '*');
+            }
+            window.postMessage({ type: 'parquetEmptyShareScanData', content: Object.assign({ requestId: requestId }, data) }, '*');
+          })
+          .catch(function (error) {
+            window.postMessage({ type: 'parquetEmptyShareScanData', content: { requestId: requestId, shares: null, error: String(error) } }, '*');
+          });
         return;
       }
       if (msg.type === 'parquetColumnScan') {
         if (params.get('profile') !== '1') return;
         const requestId = msg.content && msg.content.requestId;
         const name = String(msg.content && msg.content.name);
-        const scan = params.get('nested') === '1'
-          ? name === 'tags'
-            ? { name: name, scanned: 6, rowCount: 6, complete: true, distinct: 2, nulls: 2, empties: 2, emptyRatio: 4 / 6, top: [
-                { value: '["ko","en"]', count: 1 },
-                { value: '["ja"]', count: 1 },
-              ] }
-            : name === 'id'
-              ? { name: name, scanned: 6, rowCount: 6, complete: true, distinct: 5, nulls: 0, empties: 1, emptyRatio: 1 / 6, top: [
-                  { value: 'row-1', count: 1 },
-                ] }
-              : { name: name, scanned: 6, rowCount: 6, complete: true, distinct: 2, nulls: 2, empties: 0, emptyRatio: 2 / 6, top: [] }
-          : { name: name, scanned: 300, rowCount: 300, complete: true, distinct: 98,
-              nulls: name === 'name' ? 12 : 0,
-              empties: 0,
-              emptyRatio: name === 'name' ? 12 / 300 : 0,
-              top: [
-                { value: 'service-a-0', count: 40 },
-                { value: 'service-b-1', count: 31 },
-              ] };
-        setTimeout(function () {
-          window.postMessage({ type: 'parquetColumnScanData', content: { requestId: requestId, scan: scan } }, '*');
-        }, 40);
+        fetch('/host/parquet-column-scan', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ path: currentFile, name: name }),
+        })
+          .then(function (reply) { return reply.json(); })
+          .then(function (data) {
+            window.postMessage({ type: 'parquetColumnScanData', content: Object.assign({ requestId: requestId }, data) }, '*');
+          })
+          .catch(function (error) {
+            window.postMessage({ type: 'parquetColumnScanData', content: { requestId: requestId, scan: null, error: String(error) } }, '*');
+          });
         return;
       }
       if (msg.type === 'parquetProfile') {
         if (params.get('profile') !== '1') return;
         const requestId = msg.content && msg.content.requestId;
-        const answer = params.get('nested') === '1'
-          ? ${JSON.stringify(nestedProfile)}
-          : ${JSON.stringify(profile)};
-        setTimeout(function () {
-          window.postMessage({ type: 'parquetProfileData', content: { requestId: requestId, profile: answer } }, '*');
-        }, 40);
+        fetch('/host/parquet-profile', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ path: currentFile }),
+        })
+          .then(function (reply) { return reply.json(); })
+          .then(function (data) {
+            window.postMessage({ type: 'parquetProfileData', content: Object.assign({ requestId: requestId }, data) }, '*');
+          })
+          .catch(function (error) {
+            window.postMessage({ type: 'parquetProfileData', content: { requestId: requestId, profile: null, error: String(error) } }, '*');
+          });
         return;
       }
       const guard = params.get('guard') === '1';
@@ -906,6 +924,7 @@ function parquetStub(fixtures) {
         : params.get('mixed') === '1' ? '/mixed.parquet'
         : params.get('nested') === '1' ? '/nested.parquet'
         : params.get('empty') === '1' ? '/empty.parquet'
+        : params.get('stats') === '1' ? '/stats.parquet'
         : params.get('types') === '1' ? '/types.parquet'
         : params.get('preview') === '1' ? '/preview.parquet'
         : params.get('wide') === '1' ? '/wide.parquet'
@@ -1026,9 +1045,10 @@ function smokeStub(route) {
  * Bridge for the comparison panel (ADR-0021): answer `compareReload` with a canned diff.
  *
  * `?case=` picks the finding — same schema, a column added/removed, a type change, a side that
- * cannot be read, or a row-count move. The payloads are computed host-side because the panel's
- * job is to render a diff someone else computed; a browser-side fixture would let the shape
- * drift away from `ParquetCompare` without any test noticing.
+ * cannot be read, a row-count move, or exact footer statistics that differ by one/999 nulls.
+ * The payloads are computed host-side because the panel's job is to render a diff someone else
+ * computed; a browser-side fixture would let the shape drift away from `ParquetCompare` without
+ * any test noticing.
  */
 function compareStub(mode) {
   const column = (name, type, nullRatio, min, max) => ({
@@ -1117,6 +1137,117 @@ function compareStub(mode) {
   } else if (mode === "rows") {
     compare.right = side("orders-2026-11-12.parquet", 1_005_000);
     compare.rowCountDelta = 5_000;
+  } else if (mode === "precision") {
+    const stats = (name, type, extra) => ({
+      name,
+      type,
+      state: "available",
+      groupsWithStatistics: 10,
+      ...extra,
+    });
+    compare.columns = [
+      diff(
+        "one_null",
+        "changed",
+        stats("one_null", "INT32", {
+          nullCount: 0,
+          nullRatio: 0,
+          min: "1",
+          max: "1000000",
+        }),
+        stats("one_null", "INT32", {
+          nullCount: 1,
+          nullRatio: 1 / 1_000_000,
+          min: "1",
+          max: "1000000",
+        }),
+        1 / 1_000_000,
+      ),
+      diff(
+        "many_nulls",
+        "changed",
+        stats("many_nulls", "INT32", {
+          nullCount: 0,
+          nullRatio: 0,
+          min: "1",
+          max: "1000000",
+        }),
+        stats("many_nulls", "INT32", {
+          nullCount: 999,
+          nullRatio: 999 / 1_000_000,
+          min: "1",
+          max: "1000000",
+        }),
+        999 / 1_000_000,
+      ),
+      diff(
+        "ratio_only",
+        "changed",
+        stats("ratio_only", "UTF8", { nullRatio: 0.25, min: "a", max: "z" }),
+        stats("ratio_only", "UTF8", { nullRatio: 0.250001, min: "a", max: "z" }),
+        0.000001,
+      ),
+      diff(
+        "missing_nulls",
+        "uncomparable",
+        stats("missing_nulls", "INT32", {
+          nullCount: 500,
+          nullRatio: 0.5,
+          min: "1",
+          max: "1000000",
+        }),
+        stats("missing_nulls", "INT32", { min: "1", max: "1000000" }),
+        undefined,
+      ),
+    ];
+    compare.summary = {
+      same: 0,
+      changed: 3,
+      added: 0,
+      removed: 0,
+      "type-changed": 0,
+      uncomparable: 1,
+    };
+  } else if (mode === "long") {
+    // A row whose name, type and both ranges are wider than their columns at 1500px. The panel
+    // must wrap them (never silently clip) and the copy button must still yield the full text.
+    const longName = "customer_billing_address_postal_code_normalized_v2";
+    compare.columns = [
+      diff(
+        longName,
+        "type-changed",
+        column(
+          longName,
+          "DECIMAL(38, 9)",
+          0.123456,
+          "2026-01-01T00:00:00.000000Z",
+          "2026-12-31T23:59:59.999999Z",
+        ),
+        column(
+          longName,
+          "FIXED_LEN_BYTE_ARRAY(128)",
+          0.246913,
+          "2025-06-15T12:30:45.123456Z",
+          "2027-01-31T23:59:59.999999Z",
+        ),
+        0.123457,
+      ),
+      diff(
+        "region",
+        "same",
+        column("region", "UTF8", 0, "cn", "us"),
+        column("region", "UTF8", 0, "cn", "us"),
+        0,
+      ),
+    ];
+    compare.summary = {
+      same: 1,
+      changed: 0,
+      added: 0,
+      removed: 0,
+      "type-changed": 1,
+      uncomparable: 0,
+    };
   }
 
   const payload = {
@@ -1248,6 +1379,7 @@ export function startHarness(fixtures, port = 0) {
     ["/mixed.parquet", fixtures.mixed],
     ["/nested.parquet", fixtures.nested],
     ["/empty.parquet", fixtures.empty],
+    ["/stats.parquet", fixtures.stats],
     ["/types.parquet", fixtures.types],
     ["/preview.parquet", fixtures.preview],
     ["/wide.parquet", fixtures.wide],
@@ -1290,7 +1422,17 @@ export function startHarness(fixtures, port = 0) {
           const file = fixtureByUrl.get(String(body.path ?? "").split("?")[0]);
           res.writeHead(200, addCrossOriginHeaders({ "content-type": "application/json" }));
           if (!file) {
-            res.end(JSON.stringify({ rows: null, columns: [], error: "unknown fixture" }));
+            res.end(
+              JSON.stringify({
+                rows: null,
+                columns: [],
+                rowCount: 0,
+                capped: false,
+                cancelled: false,
+                scanned: 0,
+                error: "unknown fixture",
+              }),
+            );
             return;
           }
           const columns = Array.isArray(body.columns)
@@ -1299,7 +1441,17 @@ export function startHarness(fixtures, port = 0) {
           res.end(JSON.stringify(await searchFixture(file, String(body.query ?? ""), columns)));
         } catch (error) {
           res.writeHead(500, addCrossOriginHeaders({ "content-type": "application/json" }));
-          res.end(JSON.stringify({ rows: null, columns: [], error: String(error) }));
+          res.end(
+            JSON.stringify({
+              rows: null,
+              columns: [],
+              rowCount: 0,
+              capped: false,
+              cancelled: false,
+              scanned: 0,
+              error: String(error),
+            }),
+          );
         }
       });
       return;
@@ -1323,6 +1475,7 @@ export function startHarness(fixtures, port = 0) {
                 rows: null,
                 rowCount: 0,
                 capped: false,
+                cancelled: false,
                 scanned: 0,
                 error: "unknown fixture",
               }),
@@ -1341,10 +1494,66 @@ export function startHarness(fixtures, port = 0) {
               rows: null,
               rowCount: 0,
               capped: false,
+              cancelled: false,
               scanned: 0,
               error: String(error),
             }),
           );
+        }
+      });
+      return;
+    }
+
+    // The profile messages are the same three services the extension host runs (footer-only
+    // metadata, one-column scan, structured-column empty shares), against the served fixture.
+    // `?profile=1` still gates whether the page stub asks; the answers themselves are never
+    // hand-written per fixture or per column.
+    if (
+      (path === "/host/parquet-profile" ||
+        path === "/host/parquet-column-scan" ||
+        path === "/host/parquet-empty-share") &&
+      req.method === "POST"
+    ) {
+      let raw = "";
+      req.on("data", (chunk) => {
+        raw += chunk;
+        if (raw.length > 100_000) req.destroy();
+      });
+      req.on("end", async () => {
+        let body;
+        try {
+          body = JSON.parse(raw);
+        } catch {
+          body = {};
+        }
+        const file = fixtureByUrl.get(String(body.path ?? "").split("?")[0]);
+        const failure =
+          path === "/host/parquet-profile"
+            ? { profile: null }
+            : path === "/host/parquet-column-scan"
+              ? { scan: null }
+              : { shares: null };
+        const respond = (status, payload) => {
+          res.writeHead(status, addCrossOriginHeaders({ "content-type": "application/json" }));
+          res.end(JSON.stringify(payload));
+        };
+        if (!file) {
+          respond(200, { ...failure, error: "unknown fixture" });
+          return;
+        }
+        try {
+          if (path === "/host/parquet-profile") {
+            respond(200, await profileFixture(file));
+          } else if (path === "/host/parquet-column-scan") {
+            respond(200, await columnScanFixture(file, String(body.name ?? "")));
+          } else {
+            const names = Array.isArray(body.names)
+              ? body.names.filter((name) => typeof name === "string")
+              : [];
+            respond(200, await emptySharesFixture(file, names));
+          }
+        } catch (error) {
+          respond(500, { ...failure, error: String(error) });
         }
       });
       return;
@@ -1366,40 +1575,20 @@ export function startHarness(fixtures, port = 0) {
               : "jsonl";
       const theme = url.searchParams.get("theme") === "light" ? LIGHT : DARK;
       const many = Math.min(Math.max(Number(url.searchParams.get("many") ?? 0) || 0, 0), 5000);
+      const wide = Math.min(Math.max(Number(url.searchParams.get("wide") ?? 0) || 0, 0), 80);
       const limit = Math.min(Math.max(Number(url.searchParams.get("limit") ?? 0) || 0, 0), 500);
       const jsonl =
-        many > 0
-          ? manyFixtures(many)
-          : url.searchParams.get("nested") === "1"
-            ? nestedFixtures()
-            : url.searchParams.get("edge") === "1"
-              ? edgeFixtures()
-              : url.searchParams.get("audio") === "1"
-                ? (() => {
-                    const value = { id: 20, audio: TINY_WAV };
-                    const text = JSON.stringify(value);
-                    return [
-                      ...entries,
-                      {
-                        index: entries.length,
-                        kind: "value",
-                        raw: `${text.slice(0, 120)}…`,
-                        text,
-                        size: text.length,
-                        textChars: text.length,
-                        textTruncated: false,
-                        label: "20",
-                        value,
-                      },
-                    ];
-                  })()
-                : url.searchParams.get("markdown") === "1"
+        wide > 0
+          ? wideFixtures(wide)
+          : many > 0
+            ? manyFixtures(many)
+            : url.searchParams.get("nested") === "1"
+              ? nestedFixtures()
+              : url.searchParams.get("edge") === "1"
+                ? edgeFixtures()
+                : url.searchParams.get("audio") === "1"
                   ? (() => {
-                      const value = {
-                        id: 19,
-                        readme:
-                          '# JSONL README\n\nA **bold** paragraph with [docs](https://example.com/docs) and [bad](javascript:alert(1)).\n\n![remote](https://example.com/logo.png)\n\n<span onclick="window.__jsonlMarkdownXss = 1">unsafe</span>',
-                      };
+                      const value = { id: 20, audio: TINY_WAV };
                       const text = JSON.stringify(value);
                       return [
                         ...entries,
@@ -1411,12 +1600,35 @@ export function startHarness(fixtures, port = 0) {
                           size: text.length,
                           textChars: text.length,
                           textTruncated: false,
-                          label: "19",
+                          label: "20",
                           value,
                         },
                       ];
                     })()
-                  : entries;
+                  : url.searchParams.get("markdown") === "1"
+                    ? (() => {
+                        const value = {
+                          id: 19,
+                          readme:
+                            '# JSONL README\n\nA **bold** paragraph with [docs](https://example.com/docs) and [bad](javascript:alert(1)).\n\n![remote](https://example.com/logo.png)\n\n<span onclick="window.__jsonlMarkdownXss = 1">unsafe</span>',
+                        };
+                        const text = JSON.stringify(value);
+                        return [
+                          ...entries,
+                          {
+                            index: entries.length,
+                            kind: "value",
+                            raw: `${text.slice(0, 120)}…`,
+                            text,
+                            size: text.length,
+                            textChars: text.length,
+                            textTruncated: false,
+                            label: "19",
+                            value,
+                          },
+                        ];
+                      })()
+                    : entries;
       const stub =
         path === "/harness-json"
           ? jsonStub(
@@ -1450,7 +1662,10 @@ export function startHarness(fixtures, port = 0) {
       const html = applyWebviewBase(indexHtml, origin)
         .replace(
           /<meta id="office-configs"[^>]*>/,
-          `<meta id="office-configs" data-config='${JSON.stringify({ route })}'>`,
+          `<meta id="office-configs" data-config='${JSON.stringify({
+            route,
+            ...(url.searchParams.get("lang") ? { language: url.searchParams.get("lang") } : {}),
+          })}'>`,
         )
         .replace("{{csp}}", csp)
         .replace(
@@ -1492,6 +1707,7 @@ export function startHarness(fixtures, port = 0) {
       path === "/big.parquet" ||
       path === "/nested.parquet" ||
       path === "/empty.parquet" ||
+      path === "/stats.parquet" ||
       path === "/types.parquet" ||
       path === "/preview.parquet" ||
       path === "/wide.parquet" ||
@@ -1508,19 +1724,21 @@ export function startHarness(fixtures, port = 0) {
               ? fixtures.nested
               : path === "/empty.parquet"
                 ? fixtures.empty
-                : path === "/types.parquet"
-                  ? fixtures.types
-                  : path === "/preview.parquet"
-                    ? fixtures.preview
-                    : path === "/wide.parquet"
-                      ? fixtures.wide
-                      : path === "/media.parquet"
-                        ? fixtures.media
-                        : path === "/markdown.parquet"
-                          ? fixtures.markdown
-                          : path === "/bad.parquet"
-                            ? fixtures.bad
-                            : fixtures.big;
+                : path === "/stats.parquet"
+                  ? fixtures.stats
+                  : path === "/types.parquet"
+                    ? fixtures.types
+                    : path === "/preview.parquet"
+                      ? fixtures.preview
+                      : path === "/wide.parquet"
+                        ? fixtures.wide
+                        : path === "/media.parquet"
+                          ? fixtures.media
+                          : path === "/markdown.parquet"
+                            ? fixtures.markdown
+                            : path === "/bad.parquet"
+                              ? fixtures.bad
+                              : fixtures.big;
       // `?delay=ms` slows every response for that URL. A scenario that needs "a document is
       // still opening" (a stale reply arriving mid-load) cannot get that window from a local
       // fixture that answers in a millisecond.

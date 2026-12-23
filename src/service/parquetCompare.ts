@@ -14,15 +14,6 @@ import type {
 } from "@/common/parquetCompareTypes";
 import type { ParquetColumnProfile } from "@/common/parquetProfileTypes";
 
-/**
- * How much a null ratio may move before it is a change.
- *
- * A tenth of a percentage point: below that the difference is writer/statistics noise, not
- * something worth a red row. Without a threshold every file looks changed and the panel stops
- * being a finding.
- */
-export const NULL_RATIO_TOLERANCE = 0.001;
-
 function sideOf(named: NamedParquetProfile): ParquetCompareSide {
   const { profile } = named;
   return {
@@ -34,20 +25,48 @@ function sideOf(named: NamedParquetProfile): ParquetCompareSide {
   };
 }
 
-/**
- * Both sides must answer the same question for a comparison to mean anything: a `missing` or
- * `partial` answer describes the writer, not the column, and a nested column has no row value.
- */
-function comparable(left: ParquetColumnProfile, right: ParquetColumnProfile): boolean {
-  return left.state === "available" && right.state === "available";
+function hasCommonNullStatistic(left: ParquetColumnProfile, right: ParquetColumnProfile): boolean {
+  return (
+    (left.nullCount !== undefined && right.nullCount !== undefined) ||
+    (left.nullRatio !== undefined && right.nullRatio !== undefined)
+  );
 }
 
-function sameStatistics(
-  left: ParquetColumnProfile,
-  right: ParquetColumnProfile,
-  nullRatioDelta: number | undefined,
-): boolean {
-  if (nullRatioDelta !== undefined && Math.abs(nullRatioDelta) > NULL_RATIO_TOLERANCE) return false;
+/**
+ * What "comparable" means for a shared column (ADR-0021, tightened by ADR-0048).
+ *
+ * Both sides must be `available` (every row group reported statistics), and both must carry
+ * the statistics this panel compares:
+ *
+ * - a common null statistic: both `nullCount`s, or both `nullRatio`s when counts are absent;
+ * - both range bounds: `min` and `max` on each side.
+ *
+ * Anything missing on either side is missing evidence, so the column is `uncomparable` — never
+ * `same` and never `changed`. A `missing`, `partial` or `nested` answer is not a total either.
+ */
+function comparable(left: ParquetColumnProfile, right: ParquetColumnProfile): boolean {
+  return (
+    left.state === "available" &&
+    right.state === "available" &&
+    hasCommonNullStatistic(left, right) &&
+    left.min !== undefined &&
+    left.max !== undefined &&
+    right.min !== undefined &&
+    right.max !== undefined
+  );
+}
+
+/**
+ * Every reported statistic must match exactly. The caller has already established `comparable`,
+ * so at least one common null statistic exists; a count that exists on both sides is compared
+ * as an exact integer, and a ratio is compared too only when both sides report one. There is no
+ * tolerance: one null in a million rows is a real difference.
+ */
+function sameStatistics(left: ParquetColumnProfile, right: ParquetColumnProfile): boolean {
+  const comparesCounts = left.nullCount !== undefined && right.nullCount !== undefined;
+  const comparesRatios = left.nullRatio !== undefined && right.nullRatio !== undefined;
+  if (comparesCounts && left.nullCount !== right.nullCount) return false;
+  if (comparesRatios && left.nullRatio !== right.nullRatio) return false;
   // `min`/`max` are display strings by the time they reach the wire; equality on them is the
   // same comparison the panel shows the reader.
   return left.min === right.min && left.max === right.max;
@@ -89,9 +108,7 @@ function diffOf(
     };
   }
 
-  const state: ParquetCompareState = sameStatistics(columnLeft, columnRight, bothRatios)
-    ? "same"
-    : "changed";
+  const state: ParquetCompareState = sameStatistics(columnLeft, columnRight) ? "same" : "changed";
   return {
     name: columnLeft.name,
     state,

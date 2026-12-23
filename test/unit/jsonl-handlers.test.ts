@@ -7,9 +7,24 @@ import type { JsonlRangeRequest } from "@/common/jsonlTypes";
 import { createJsonlHandlers } from "@/provider/jsonlHandlers";
 import { JsonlFile, fileByteSource } from "@/service/jsonlFile";
 import { JsonlSession } from "@/service/jsonlSession";
+import { isRawJsonNumber, rawJsonNumberText } from "@/common/losslessJson";
 
 const lines = (count: number): string =>
   Array.from({ length: count }, (_, i) => JSON.stringify({ id: i, msg: `row ${i}` })).join("\n");
+
+function plainNumbers(value: unknown): unknown {
+  if (isRawJsonNumber(value)) return Number(rawJsonNumberText(value));
+  if (Array.isArray(value)) return value.map(plainNumbers);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, child]) => [
+        key,
+        plainNumbers(child),
+      ]),
+    );
+  }
+  return value;
+}
 
 /**
  * A real session over a real temp file, plus a collector for what the provider would have
@@ -129,7 +144,7 @@ test("entry: a request for one line returns its parsed value", async () => {
     assert.equal(payload.requestId, 2);
     assert.equal(payload.index, 3);
     assert.equal(payload.entry.kind, "value");
-    assert.deepEqual(payload.entry.value, { id: 3, msg: "row 3" });
+    assert.deepEqual(plainNumbers(payload.entry.value), { id: 3, msg: "row 3" });
   } finally {
     await h.cleanup();
   }
