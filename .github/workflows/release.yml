@@ -57,9 +57,11 @@ jobs:
           key: perf-fixtures-${{ hashFiles('scripts/perf/fixtures.mjs') }}
 
       # Same gate as CI, re-run on the tagged commit: a tag is not evidence that the
-      # tree passed, so we do not take main.yml's word for it. `verify:ui` parallelizes its
-      # scenarios across 4 browser/harness workers inside this job (see its runner).
+      # tree passed, so we do not take main.yml's word for it. UI verification uses two
+      # workers on the shared runner so frame-gap scenarios do not compete for its CPUs.
       - name: Check, build, verify UI
+        env:
+          UI_VERIFY_WORKERS: "2"
         run: xvfb-run -a pnpm check:full
 
       # check:full's smoke is the stable host. The minimum supported VS Code is part of the

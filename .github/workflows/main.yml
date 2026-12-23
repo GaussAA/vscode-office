@@ -32,6 +32,10 @@ jobs:
       - name: Integration smoke on the minimum supported VS Code
         run: xvfb-run -a pnpm test:smoke:min
       - name: UI verification (headless DOM assertions)
+        env:
+          # Frame-gap assertions are CPU-contention sensitive; two workers keep the shared
+          # runner's four vCPUs from competing with each other (see docs/agents/ui-verify.md).
+          UI_VERIFY_WORKERS: "2"
         run: xvfb-run -a pnpm verify:ui
       # The only layer that sees cost rather than appearance: bytes served, search passes,
       # window sizes. Its large fixtures are generated into .perf/, so the cache keeps a cold

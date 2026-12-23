@@ -60,10 +60,10 @@ and one-scenario runs automatically clamp to the number of selected scenarios, a
 defaults to one worker unless `--workers` is explicit. Fixtures are generated once by the
 parent before workers start. There are no automatic retries: a failure stays red and reports
 its full scenario name and detail. On this repo's 129-scenario suite, 4 local workers took
-~50s wall time versus ~2+ minutes serial; the Release job runs the same default inside one
-ubuntu runner (4 vCPU). Frame-gap scenarios are sensitive to other browser work on a loaded
-machine; a run that fails only those timing ceilings can be rechecked with `--workers=2`,
-never by loosening the ceiling or adding retries.
+~50s wall time versus ~2+ minutes serial. CI and Release set `UI_VERIFY_WORKERS=2` on the
+shared 4-vCPU runner: frame-gap scenarios are sensitive to other browser work, and four
+workers produced timing-only failures there. A local run that fails only those timing
+ceilings is rechecked with `--workers=2`, never by loosening the ceiling or adding retries.
 
 `UI_VERIFY_CPU=8` throttles each worker's browser for reproducing CI-only timing flakes.
 
